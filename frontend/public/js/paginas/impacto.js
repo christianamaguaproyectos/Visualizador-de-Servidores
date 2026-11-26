@@ -10,7 +10,12 @@ import { apiJson } from '../dominios/ui-system/apiFetch.js';
 import { confirmAction } from '../dominios/ui-system/modalConfirm.js';
 
 const $ = (sel) => document.querySelector(sel);
-const toast = (msg, tipo = 'info', ms) => window.showToast?.(msg, tipo, ms);
+const toast = (msg, tipo = 'info', ms) => {
+  window.showToast?.(msg, tipo, ms);
+  // En pantalla completa solo se ve ese elemento: los avisos se muestran dentro de él
+  const caja = document.querySelector('.toast-container');
+  if (caja && document.fullscreenElement && caja.parentElement !== document.fullscreenElement) document.fullscreenElement.append(caja);
+};
 const enc = encodeURIComponent;
 const INTERVALO_MS = 30000;
 
@@ -195,7 +200,7 @@ function renderDetalle() {
       h('div', { class: 'imp-acciones' },
         selectorVista(),
         st.esAdmin ? h('button', { type: 'button', class: 'btn btn-primary imp-btn-sm', onClick: () => abrirComponente(s, null) }, '+ Agregar servidor') : null)),
-    bloqueSimulacionServicio(s),
+    st.vista === '3d' ? null : bloqueSimulacionServicio(s),
     st.vista === '3d' ? bloqueVista3D() : null,
     st.vista !== '3d' && comps.length ? tablaComponentes(s, comps) : null,
     st.vista !== '3d' && !comps.length ? h('p', { class: 'imp-vacio' }, 'Este servicio todavía no tiene servidores.') : null,
@@ -322,7 +327,12 @@ function bloqueVista3D() {
         h('button', {
           type: 'button', class: 'imp3d__btn', 'aria-pressed': 'false',
           onClick: (ev) => { const on = st.vista3d?.alternarEtiquetas(); ev.currentTarget.setAttribute('aria-pressed', on ? 'true' : 'false'); },
-        }, 'Todos los nombres')),
+        }, 'Todos los nombres'),
+        h('button', {
+          type: 'button', class: 'imp3d__btn imp3d__btn--completa', id: 'imp3d-completa', 'aria-pressed': 'false',
+          onClick: () => alternarPantallaCompleta(),
+        }, 'Pantalla completa')),
+      h('div', { class: 'imp3d__aviso-sim', id: 'imp3d-aviso' }),
       h('p', { class: 'imp3d__ayuda' }, 'Arrastra para girar · rueda para acercar · clic en un equipo para ver sus opciones'),
       h('div', { class: 'imp3d__panel', id: 'imp3d-panel', hidden: true }));
     iniciar3D();
@@ -351,6 +361,23 @@ async function iniciar3D() {
     console.error('[impacto] vista 3D:', err);
   }
 }
+
+/** Pantalla completa de la vista 3D (el mismo botón entra y sale) */
+function alternarPantallaCompleta() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else st.el3d?.requestFullscreen?.().catch(() => toast('El navegador no permitió la pantalla completa', 'warning'));
+}
+document.addEventListener('fullscreenchange', () => {
+  const dentro = Boolean(st.el3d && document.fullscreenElement === st.el3d);
+  const boton = st.el3d?.querySelector('#imp3d-completa');
+  if (boton) {
+    boton.textContent = dentro ? 'Salir de pantalla completa' : 'Pantalla completa';
+    boton.setAttribute('aria-pressed', dentro ? 'true' : 'false');
+  }
+  // Al salir, los avisos vuelven a la página
+  const caja = document.querySelector('.toast-container');
+  if (!dentro && caja && caja.parentElement !== document.body) document.body.append(caja);
+});
 
 /** Estado de una tarjeta (el mismo criterio que la vista de tarjetas) */
 function estadoTarjeta(s, c) {
@@ -381,6 +408,9 @@ function actualizar3D() {
     }),
   });
   renderPanel3D();
+  const aviso = st.el3d?.querySelector('#imp3d-aviso');
+  const s = st.datos.services.find((x) => x.id === st.servicioSel);
+  if (aviso) aviso.replaceChildren(...[s ? bloqueSimulacionServicio(s) : null].filter(Boolean));
 }
 
 const TEXTO_ESTADO = { ok: 'Operativo', caido: 'Fuera de servicio', simulado: 'Caída simulada', limitado: 'Operación degradada' };

@@ -214,3 +214,12 @@ html, body { height: 100%; }
   .imp3d__panel { top: auto; bottom: 12px; }
   .imp3d__ayuda { display: none; }
 }
+
+/* Pantalla completa y aviso de simulación dentro de la escena 3D */
+.imp3d:fullscreen { border-radius: 0; }
+.imp3d:fullscreen .imp3d__escena { height: 100vh; min-height: 0; }
+.imp3d__btn--completa { margin-left: 6px; border-color: rgba(132, 173, 255, .6); }
+.imp3d__aviso-sim { position: absolute; left: 12px; bottom: 32px; width: min(460px, calc(100% - 24px)); }
+.imp3d__aviso-sim:empty { display: none; }
+.imp3d__aviso-sim .imp-sim-aviso { margin: 0; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+@media (max-width: 800px) { .imp3d__aviso-sim { bottom: 12px; } }
