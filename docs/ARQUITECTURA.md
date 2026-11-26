@@ -125,6 +125,7 @@ Qué le pasa a cada servicio (por ejemplo, JD Edwards) si cae uno de sus servido
 | Servicio | `backend/src/services/impactoService.js` | Acceso a PostgreSQL con el pool compartido y transacciones; cruce servidor ↔ host de monitoreo; CRUD de servicios y componentes |
 | Cálculo | `backend/src/services/impactoCalculo.js` | Lógica **pura** (sin BD): propagación de la caída (VM → host) y estado de cada servicio; probada con pruebas unitarias |
 | Esquema | `scripts/sql/08-schema.impacto.sql` + `backend/prisma/schema.prisma` | Tablas `inventory.services`, `inventory.service_components` e `inventory.service_component_falls` |
+| Vista 3D | `frontend/public/js/paginas/impacto3d.js` + `backend/src/routes/vendorThreeRoutes.js` | Pasillo de racks en three.js (se descarga solo al elegir *Vista 3D*; dibuja bajo demanda). three.js se sirve desde el propio servidor en `/vendor/three` con una lista cerrada de módulos, sin CDN (lo exige la CSP) |
 
 Endpoints: [API-REST.md](./API-REST.md#️-impacto-de-servicios).
 

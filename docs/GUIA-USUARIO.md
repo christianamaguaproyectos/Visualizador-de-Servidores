@@ -202,6 +202,14 @@ Menú lateral → **Impacto de servicios** (o la tarjeta del mismo nombre en Ini
   - **En línea**: todos los servidores se muestran en línea; la página sirve para simular caídas.
 - **Máquinas virtuales y su host:** una VM cae con el servidor físico donde corre. El host se reconoce porque el campo **Host** de la VM coincide con el nombre de un servidor de **Servidores Físicos** (sin distinguir mayúsculas, guiones ni espacios). Si no coincide, la tarjeta lo indica (*ese host no está en Físicos*).
 
+### Vista 3D
+
+- Con el selector **Tarjetas | Vista 3D** (encima de los servidores) se cambia a una vista en 3D con forma de **pasillo de racks**: cada servicio es un rack y cada servidor del servicio, un equipo montado en él. El frente de cada equipo usa los mismos colores de la semaforización, y la franja del piso delante de cada rack muestra el estado del servicio.
+- Las líneas delante de un rack son *si cae, también se caen*; las líneas punteadas del piso unen el mismo servidor cuando está en varios servicios.
+- Arrastra para girar y usa la rueda para acercar. **Vista general** muestra todos los racks; **Acercar al servicio** va al rack del servicio elegido; **Todos los nombres** muestra los nombres de todos los equipos.
+- Al hacer clic en un equipo se abre un panel con las mismas opciones que su tarjeta: **Simular caída**, **Editar** y **Quitar**. Al hacer clic en un rack se elige ese servicio.
+- La vista 3D se actualiza sola con los mismos datos de la página (cada 30 segundos o al recargar). Si el equipo no puede mostrar gráficos 3D, se indica y se sigue usando la vista de Tarjetas.
+
 ### Simular una caída
 
 Arriba de la página, la **Semaforización** explica los colores: verde *Operativo* (servidor en funcionamiento), amarillo *Operación degradada* (funcionando con limitaciones), rojo *Fuera de servicio* (sin disponibilidad) y azul *Caída simulada* (servidor elegido para la prueba).

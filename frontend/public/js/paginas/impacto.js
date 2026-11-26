@@ -61,6 +61,10 @@ const st = {
   servicioSel: null,
   simulados: [],
   simulacion: null,
+  vista: leerVista(), // 'tarjetas' | '3d'
+  vista3d: null, // instancia de impacto3d.js
+  el3d: null, // contenedor persistente de la vista 3D
+  sel3d: null, // { serviceId, componentId } elegido en 3D
   editando: null, // { tipo: 'servicio'|'componente', id }
 };
 
@@ -118,7 +122,7 @@ async function cargar({ silencioso = false } = {}) {
     st.servidorPorId = new Map(d.servers.map((s) => [String(s.id), s]));
     rellenarBuscador();
     if (!st.servicioSel || !d.services.some((s) => s.id === st.servicioSel)) st.servicioSel = d.services[0]?.id || null;
-    $('#imp-hora').textContent = `Monitoreo actualizado ${new Date(d.generatedAt).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' })}`;
+    $('#imp-hora').textContent = `Monitoreo ${new Date(d.generatedAt).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', hour12: false })} · EN TIEMPO REAL`;
     render();
     if (st.simulados.length) await simular();
   } catch (err) {
@@ -145,6 +149,7 @@ function rellenarBuscador() {
 function render() {
   renderLista();
   renderDetalle();
+  if (st.vista === '3d') actualizar3D();
 }
 
 function renderLista() {
@@ -158,7 +163,7 @@ function renderLista() {
     return h('li', {},
       h('button', {
         type: 'button', class: `imp-servicio${s.id === st.servicioSel ? ' es-activo' : ''}`, 'aria-current': s.id === st.servicioSel ? 'true' : null,
-        onClick: () => { st.servicioSel = s.id; render(); },
+        onClick: () => { st.servicioSel = s.id; st.sel3d = null; render(); if (st.vista === '3d') st.vista3d?.enfocarServicio(s.id); },
       },
       h('span', { class: 'imp-servicio__nombre' }, s.name),
       h('span', { class: 'imp-servicio__meta' }, `${s.components.length} servidor${s.components.length === 1 ? '' : 'es'}`),
@@ -187,9 +192,13 @@ function renderDetalle() {
         h('button', { type: 'button', class: 'btn btn-danger imp-btn-sm', onClick: () => eliminarServicio(s) }, 'Eliminar')) : null),
     h('div', { class: 'imp-seccion__cabecera' },
       h('h3', {}, `Servidores (${comps.length})`),
-      st.esAdmin ? h('button', { type: 'button', class: 'btn btn-primary imp-btn-sm', onClick: () => abrirComponente(s, null) }, '+ Agregar servidor') : null),
+      h('div', { class: 'imp-acciones' },
+        selectorVista(),
+        st.esAdmin ? h('button', { type: 'button', class: 'btn btn-primary imp-btn-sm', onClick: () => abrirComponente(s, null) }, '+ Agregar servidor') : null)),
     bloqueSimulacionServicio(s),
-    comps.length ? tablaComponentes(s, comps) : h('p', { class: 'imp-vacio' }, 'Este servicio todavía no tiene servidores.'),
+    st.vista === '3d' ? bloqueVista3D() : null,
+    st.vista !== '3d' && comps.length ? tablaComponentes(s, comps) : null,
+    st.vista !== '3d' && !comps.length ? h('p', { class: 'imp-vacio' }, 'Este servicio todavía no tiene servidores.') : null,
   ].filter(Boolean));
 }
 
@@ -272,6 +281,143 @@ function tablaComponentes(s, comps) {
         st.esAdmin ? h('button', { type: 'button', class: 'imp-enlace', onClick: () => abrirComponente(s, c) }, 'Editar') : null,
         st.esAdmin ? h('button', { type: 'button', class: 'imp-enlace imp-enlace--peligro', onClick: () => eliminarComponente(c) }, 'Quitar') : null));
   }));
+}
+
+// ── Vista 3D ───────────────────────────────────────────────────────────────
+function leerVista() {
+  try { return localStorage.getItem('impacto.vista') === '3d' ? '3d' : 'tarjetas'; } catch { return 'tarjetas'; }
+}
+
+function cambiarVista(v) {
+  st.vista = v;
+  try { localStorage.setItem('impacto.vista', v); } catch { /* sin almacenamiento: no se recuerda */ }
+  render();
+}
+
+function selectorVista() {
+  const boton = (v, texto) => h('button', {
+    type: 'button', class: `imp-vista__op${st.vista === v ? ' es-activa' : ''}`, 'aria-pressed': st.vista === v ? 'true' : 'false',
+    onClick: () => { if (st.vista !== v) cambiarVista(v); },
+  }, texto);
+  return h('div', { class: 'imp-vista', role: 'group', 'aria-label': 'Forma de ver los servidores' }, boton('tarjetas', 'Tarjetas'), boton('3d', 'Vista 3D'));
+}
+
+const hayWebgl = () => {
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    return Boolean(gl);
+  } catch { return false; }
+};
+
+/** Contenedor persistente: el lienzo WebGL se crea una sola vez y se reutiliza */
+function bloqueVista3D() {
+  if (!st.el3d) {
+    st.el3d = h('div', { class: 'imp3d' },
+      h('div', { class: 'imp3d__escena', id: 'imp3d-escena' }),
+      h('div', { class: 'imp3d__barra' },
+        h('button', { type: 'button', class: 'imp3d__btn', onClick: () => st.vista3d?.encuadrar() }, 'Vista general'),
+        h('button', { type: 'button', class: 'imp3d__btn', onClick: () => st.vista3d?.enfocarServicio(st.servicioSel) }, 'Acercar al servicio'),
+        h('button', {
+          type: 'button', class: 'imp3d__btn', 'aria-pressed': 'false',
+          onClick: (ev) => { const on = st.vista3d?.alternarEtiquetas(); ev.currentTarget.setAttribute('aria-pressed', on ? 'true' : 'false'); },
+        }, 'Todos los nombres')),
+      h('p', { class: 'imp3d__ayuda' }, 'Arrastra para girar · rueda para acercar · clic en un equipo para ver sus opciones'),
+      h('div', { class: 'imp3d__panel', id: 'imp3d-panel', hidden: true }));
+    iniciar3D();
+  }
+  return st.el3d;
+}
+
+async function iniciar3D() {
+  const escena = st.el3d.querySelector('#imp3d-escena');
+  if (!hayWebgl()) {
+    escena.replaceChildren(h('p', { class: 'imp3d__aviso' }, 'Este equipo no puede mostrar gráficos 3D (WebGL). Usa la vista de Tarjetas.'));
+    return;
+  }
+  escena.replaceChildren(h('p', { class: 'imp3d__aviso' }, 'Cargando vista 3D…'));
+  try {
+    const { crearVista3D } = await import('./impacto3d.js');
+    escena.replaceChildren();
+    st.vista3d = crearVista3D(escena, {
+      onServicio: (id) => { st.servicioSel = id; st.sel3d = null; render(); st.vista3d.enfocarServicio(id); },
+      onServidor: (serviceId, componentId) => { st.servicioSel = serviceId; st.sel3d = { serviceId, componentId }; render(); },
+      onVacio: () => { if (st.sel3d) { st.sel3d = null; render(); } },
+    });
+    actualizar3D();
+  } catch (err) {
+    escena.replaceChildren(h('p', { class: 'imp3d__aviso' }, 'No se pudo cargar la vista 3D. Usa la vista de Tarjetas.'));
+    console.error('[impacto] vista 3D:', err);
+  }
+}
+
+/** Estado de una tarjeta (el mismo criterio que la vista de tarjetas) */
+function estadoTarjeta(s, c) {
+  const sim = simulacionDe(s.id);
+  if (!sim) return 'ok';
+  if (st.simulados.includes(String(c.serverId))) return 'simulado';
+  if (sim.estado === 'NO_FUNCIONA' || sim.componentesCaidos.some((x) => String(x.id) === String(c.id))) return 'caido';
+  return 'ok';
+}
+const ESTADO_RACK = { NO_FUNCIONA: 'caido', PARCIAL: 'limitado', REVISAR: 'limitado', FUNCIONA: 'ok' };
+
+function actualizar3D() {
+  if (!st.vista3d || !st.datos) return;
+  st.vista3d.actualizar({
+    servicioSel: st.servicioSel,
+    componenteSel: st.sel3d?.componentId || null,
+    servicios: st.datos.services.map((s) => {
+      const sim = simulacionDe(s.id);
+      return {
+        id: s.id,
+        name: s.name,
+        seleccionado: s.id === st.servicioSel,
+        estado: sim ? ESTADO_RACK[sim.estado] || 'ok' : 'ok',
+        componentes: [...s.components]
+          .sort((a, b) => nombre(a.serverId).localeCompare(nombre(b.serverId), 'es', { numeric: true }))
+          .map((c) => ({ id: c.id, serverId: String(c.serverId), nombre: nombre(c.serverId), alsoFails: c.alsoFails || [], estado: estadoTarjeta(s, c) })),
+      };
+    }),
+  });
+  renderPanel3D();
+}
+
+const TEXTO_ESTADO = { ok: 'Operativo', caido: 'Fuera de servicio', simulado: 'Caída simulada', limitado: 'Operación degradada' };
+
+/** Panel con las mismas opciones que la tarjeta del servidor elegido */
+function renderPanel3D() {
+  const panel = st.el3d?.querySelector('#imp3d-panel');
+  if (!panel) return;
+  const s = st.datos.services.find((x) => x.id === st.sel3d?.serviceId);
+  const c = s?.components.find((x) => String(x.id) === String(st.sel3d?.componentId));
+  if (!c) { panel.hidden = true; panel.replaceChildren(); return; }
+  const sv = servidor(c.serverId);
+  const simulado = st.simulados.includes(String(c.serverId));
+  const estado = estadoTarjeta(s, c);
+  panel.hidden = false;
+  // Node.replaceChildren escribiría «null» como texto: solo se pasan nodos
+  panel.replaceChildren(...[
+    h('div', { class: 'imp3d__panel-cabecera' },
+      h('div', {},
+        h('p', { class: 'imp3d__panel-servicio' }, s.name),
+        h('h4', { class: 'imp3d__panel-nombre' }, nombre(c.serverId))),
+      h('button', { type: 'button', class: 'imp3d__cerrar', 'aria-label': 'Cerrar', onClick: () => { st.sel3d = null; render(); } }, '×')),
+    h('p', { class: 'imp-comp__sub' }, [String(sv?.ip || '').split(/[\s,;]+/)[0], ubicacion(sv)].filter(Boolean).join(' · ')),
+    h('p', { class: `imp3d__estado imp3d__estado--${estado}` }, TEXTO_ESTADO[estado]),
+    h('p', { class: 'imp-comp__rol' }, c.role || 'Función sin describir'),
+    h('div', { class: 'imp-comp__si-cae' }, h('span', { class: 'imp-comp__etq' }, 'Si cae:'), pildoraNivel(c.impact)),
+    c.impactDetail ? h('p', { class: 'imp-comp__texto' }, c.impactDetail) : null,
+    c.impact !== 'TOTAL' && c.alsoFails?.length
+      ? h('p', { class: 'imp-comp__texto' }, h('strong', {}, 'Si cae, también se caen: '), nombresComponentes(s, c.alsoFails)) : null,
+    h('div', { class: 'imp-comp__acciones' },
+      h('button', {
+        type: 'button', class: `btn ${simulado ? 'btn-danger' : 'btn-secondary'} imp-btn-sm`, 'aria-pressed': simulado ? 'true' : 'false',
+        onClick: () => alternarSimulado(c.serverId),
+      }, simulado ? 'Quitar simulación' : 'Simular caída'),
+      st.esAdmin ? h('button', { type: 'button', class: 'imp-enlace', onClick: () => abrirComponente(s, c) }, 'Editar') : null,
+      st.esAdmin ? h('button', { type: 'button', class: 'imp-enlace imp-enlace--peligro', onClick: () => eliminarComponente(c) }, 'Quitar') : null),
+  ].filter(Boolean));
 }
 
 // ── Simulación ─────────────────────────────────────────────────────────────

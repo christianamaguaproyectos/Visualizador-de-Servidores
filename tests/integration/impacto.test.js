@@ -157,6 +157,20 @@ describe('Impacto de servicios (integración)', { skip: omitir || false }, () =>
     assert.equal((await admin.api('DELETE', `/api/impacto/servicios/${servicio}`)).status, 404);
   });
 
+  test('three.js para la vista 3D: con sesión, lista cerrada y sin especificador desnudo', async () => {
+    const anon = clienteHttp(app.base);
+    assert.notEqual((await anon.api('GET', '/vendor/three/three.module.js')).status, 200, 'sin sesión no se sirve');
+    const modulo = await lector.api('GET', '/vendor/three/three.module.js');
+    assert.equal(modulo.status, 200);
+    assert.match(modulo.headers.get('content-type'), /javascript/);
+    const controles = await lector.api('GET', '/vendor/three/addons/controls/OrbitControls.js');
+    assert.equal(controles.status, 200);
+    assert.match(controles.data, /from\s*['"]\/vendor\/three\/three\.module\.js['"]/);
+    assert.doesNotMatch(controles.data, /from\s*['"]three['"]/);
+    assert.equal((await lector.api('GET', '/vendor/three/../package.json')).status, 404);
+    assert.equal((await lector.api('GET', '/vendor/three/addons/renderers/CSS2DRenderer.js')).status, 404);
+  });
+
   test('estado de monitoreo por servidor (lo usan Físicos y Virtuales)', async () => {
     const r = await lector.api('GET', '/api/impacto/servidores');
     assert.equal(r.status, 200);

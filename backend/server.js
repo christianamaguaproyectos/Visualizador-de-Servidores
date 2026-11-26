@@ -26,6 +26,7 @@ import authController from './src/controllers/authController.js';
 import userController from './src/controllers/userController.js';
 import clusterRoutes from './src/routes/clusterRoutes.js';
 import impactoRouter from './src/routes/impactoRoutes.js';
+import vendorThreeRoutes from './src/routes/vendorThreeRoutes.js';
 
 // Middleware
 import { requireAuth, requireAdmin, requireSuperAdmin, injectUser } from './src/middleware/authMiddleware.js';
@@ -192,6 +193,9 @@ class Application {
     this.app.get('/impacto', (req, res) => {
       res.sendFile(path.join(__dirname, '..', 'frontend', 'public', 'impacto.html'));
     });
+
+    // three.js auto-alojado para la vista 3D de Impacto (lista cerrada de módulos; ver vendorThreeRoutes.js)
+    this.app.use('/vendor/three', vendorThreeRoutes);
 
     this.app.get('/users', requireSuperAdmin, (req, res) => {
       res.sendFile(path.join(__dirname, '..', 'frontend', 'public', 'users.html'));
