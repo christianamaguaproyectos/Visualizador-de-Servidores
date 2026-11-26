@@ -1,7 +1,8 @@
 /**
  * Vista 3D de Impacto de servicios: un pasillo de racks.
  *
- * Cada servicio es un rack y cada servidor del servicio un equipo montado en él. El frente de
+ * Cada servicio es un rack (con contorno de acento, barra de estado y resplandor en el piso del
+ * color del servicio) y cada servidor del servicio un equipo montado en él. El frente de
  * cada equipo lleva el color de la semaforización (verde operativo, rojo fuera de servicio, azul
  * caída simulada) y la franja del zócalo, el estado del servicio (amarillo = operación degradada).
  * Los arcos delante del rack son «si cae, también se caen»; las líneas punteadas del suelo unen
@@ -32,6 +33,61 @@ const EQUIPO_PASO = 0.42;
 const SEPARACION = 3.4;
 const POR_FILA = 8;
 
+/** Textura de lienzo: degradado radial blanco → transparente (resplandor bajo cada rack) */
+function texturaResplandor() {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const d = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+  d.addColorStop(0, 'rgba(255,255,255,0.9)');
+  d.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+  d.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = d;
+  g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Textura del frente de un equipo: bisel, rejillas de ventilación y una franja de brillo */
+function texturaFrente() {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 256, 32);
+  const brillo = g.createLinearGradient(0, 0, 0, 32);
+  brillo.addColorStop(0, 'rgba(255,255,255,0.0)');
+  brillo.addColorStop(0.5, 'rgba(0,0,0,0.0)');
+  brillo.addColorStop(1, 'rgba(0,0,0,0.28)');
+  g.fillStyle = brillo;
+  g.fillRect(0, 0, 256, 32);
+  g.fillStyle = 'rgba(0,0,0,0.38)';
+  for (let x = 14; x < 150; x += 7) g.fillRect(x, 8, 3, 16);
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  g.fillRect(0, 0, 256, 2);
+  g.fillRect(0, 30, 256, 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Fondo: degradado vertical azul noche */
+function texturaFondo() {
+  const c = document.createElement('canvas');
+  c.width = 2; c.height = 256;
+  const g = c.getContext('2d');
+  const d = g.createLinearGradient(0, 0, 0, 256);
+  d.addColorStop(0, '#060b16');
+  d.addColorStop(0.6, '#0d1a30');
+  d.addColorStop(1, '#0b1220');
+  g.fillStyle = d;
+  g.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** Firma de la estructura: si no cambia, solo se recolorea */
 const firma = (servicios) => JSON.stringify(servicios.map((s) => [s.id, s.componentes.map((c) => [c.id, c.serverId, c.alsoFails])]));
 
@@ -43,6 +99,8 @@ export function crearVista3D(contenedor, eventos) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
   renderer.domElement.className = 'imp3d-lienzo';
   renderer.domElement.setAttribute('aria-hidden', 'true');
   contenedor.append(renderer.domElement);
@@ -52,18 +110,29 @@ export function crearVista3D(contenedor, eventos) {
   contenedor.append(capaEtiquetas);
 
   const escena = new THREE.Scene();
-  escena.background = new THREE.Color(0x0b1220);
-  escena.fog = new THREE.Fog(0x0b1220, 30, 90);
+  const fondo = texturaFondo();
+  escena.background = fondo;
+  escena.fog = new THREE.Fog(0x0b1220, 28, 85);
 
   const camara = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
 
-  escena.add(new THREE.HemisphereLight(0xdbe7ff, 0x0b1220, 1.15));
-  const sol = new THREE.DirectionalLight(0xffffff, 1.4);
+  escena.add(new THREE.HemisphereLight(0xdbe7ff, 0x0b1220, 1.0));
+  const sol = new THREE.DirectionalLight(0xffffff, 1.5);
   sol.position.set(8, 18, 14);
   escena.add(sol);
+  // Luz de contorno fría desde atrás: separa los racks del fondo
+  const contraluz = new THREE.DirectionalLight(0x6ea8ff, 0.6);
+  contraluz.position.set(-10, 8, -14);
+  escena.add(contraluz);
 
-  // Piso técnico: rejilla tenue
-  const rejilla = new THREE.GridHelper(120, 120, 0x1e2a44, 0x131c30);
+  // Piso técnico satinado con una rejilla tenue encima
+  const piso = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ color: 0x0c1424, roughness: 0.85, metalness: 0.1 }));
+  piso.rotation.x = -Math.PI / 2;
+  escena.add(piso);
+  const rejilla = new THREE.GridHelper(120, 120, 0x22406e, 0x15223a);
+  rejilla.position.y = 0.002;
+  rejilla.material.transparent = true;
+  rejilla.material.opacity = 0.45;
   escena.add(rejilla);
 
   const controles = new OrbitControls(camara, renderer.domElement);
@@ -77,12 +146,17 @@ export function crearVista3D(contenedor, eventos) {
   const geoChasis = new THREE.BoxGeometry(RACK_ANCHO - 0.24, EQUIPO_ALTO, RACK_FONDO - 0.2);
   const geoFrente = new THREE.BoxGeometry(RACK_ANCHO - 0.34, EQUIPO_ALTO - 0.08, 0.04);
   const geoLed = new THREE.SphereGeometry(0.035, 10, 8);
-  const matChasis = new THREE.MeshStandardMaterial({ color: 0x2a3446, roughness: 0.55, metalness: 0.5 });
-  const matMarco = new THREE.MeshStandardMaterial({ color: 0x161d2b, roughness: 0.6, metalness: 0.6 });
-  const matLed = new THREE.MeshBasicMaterial({ color: 0xd1fadf });
+  const geoResplandor = new THREE.PlaneGeometry(RACK_ANCHO * 2.4, RACK_FONDO * 2.6);
+  const texFrente = texturaFrente();
+  const texResplandor = texturaResplandor();
+  const matChasis = new THREE.MeshStandardMaterial({ color: 0x2a3446, roughness: 0.5, metalness: 0.6 });
+  const matMarco = new THREE.MeshStandardMaterial({ color: 0x151c2a, roughness: 0.45, metalness: 0.75 });
+  const matArista = new THREE.LineBasicMaterial({ color: 0x3b5b8f, transparent: true, opacity: 0.8 });
   const matFrente = Object.fromEntries(Object.entries(COLORES).map(([k, c]) => [k, new THREE.MeshStandardMaterial({
-    color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.35, metalness: 0.1,
+    color: c, map: texFrente, emissive: c, emissiveMap: texFrente, emissiveIntensity: 0.45, roughness: 0.3, metalness: 0.15,
   })]));
+  // LED de cada equipo: verde operativo, rojo fuera de servicio, azul simulado
+  const matLed = Object.fromEntries(Object.entries(COLORES).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.35) })]));
   const matZocalo = Object.fromEntries(Object.entries(COLORES).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c })]));
 
   let grupo = new THREE.Group();
@@ -114,10 +188,23 @@ export function crearVista3D(contenedor, eventos) {
       if (k >= 1) animacion = null;
     }
     // El frente del equipo simulado «respira»
-    if (bucle) matFrente.simulado.emissiveIntensity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(t / 260));
+    if (bucle) {
+      const f = 0.5 + 0.5 * Math.sin(t / 260);
+      matFrente.simulado.emissiveIntensity = 0.45 + 0.5 * f;
+      matLed.simulado.color.setHex(f > 0.5 ? 0xc7d7fe : COLORES.simulado);
+    }
+    let moviendo = false;
+    for (const e of equipos) {
+      const dif = e.salidaObjetivo - e.salida;
+      if (Math.abs(dif) > 0.002) { e.salida += dif * 0.18; moviendo = true; } else e.salida = e.salidaObjetivo;
+      e.chasis.position.z = e.zf - RACK_FONDO / 2 + e.salida;
+      e.frente.position.z = e.zf - 0.08 + e.salida;
+      e.led.position.z = e.zf - 0.04 + e.salida;
+      e.led2.position.z = e.zf - 0.04 + e.salida;
+    }
     renderer.render(escena, camara);
     moverEtiquetas();
-    if (animacion || (bucle && !document.hidden)) pedirDibujo();
+    if (animacion || moviendo || (bucle && !document.hidden)) pedirDibujo();
   }
 
   function volarA(pos, obj, ms = 650) {
@@ -129,7 +216,8 @@ export function crearVista3D(contenedor, eventos) {
   function limpiar() {
     escena.remove(grupo);
     grupo.traverse((o) => {
-      if (o.userData.propia) { o.geometry.dispose(); if (o.userData.materialPropio) o.material.dispose(); }
+      if (o.userData.propia) o.geometry.dispose();
+      if (o.userData.materialPropio) o.material.dispose();
     });
     grupo = new THREE.Group();
     escena.add(grupo);
@@ -164,6 +252,23 @@ export function crearVista3D(contenedor, eventos) {
     caja(0.08, alto, RACK_FONDO, matMarco, cx - RACK_ANCHO / 2, alto / 2, cz);
     caja(0.08, alto, RACK_FONDO, matMarco, cx + RACK_ANCHO / 2, alto / 2, cz);
     caja(RACK_ANCHO, alto, 0.06, matMarco, cx, alto / 2, cz - RACK_FONDO / 2);
+    const contorno = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(RACK_ANCHO + 0.1, alto + 0.05, RACK_FONDO + 0.1)), matArista);
+    contorno.userData.propia = true;
+    contorno.position.set(cx, alto / 2 + 0.02, cz);
+    grupo.add(contorno);
+    // Barra de estado del servicio arriba del frente
+    const barra = new THREE.Mesh(new THREE.BoxGeometry(RACK_ANCHO - 0.1, 0.05, 0.04), matZocalo.ok);
+    barra.userData.propia = true;
+    barra.position.set(cx, alto - 0.1, zf + 0.02);
+    grupo.add(barra);
+    // Resplandor del color del servicio en el piso
+    const resplandor = new THREE.Mesh(geoResplandor, new THREE.MeshBasicMaterial({
+      map: texResplandor, color: COLORES.ok, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    resplandor.userData.materialPropio = true;
+    resplandor.rotation.x = -Math.PI / 2;
+    resplandor.position.set(cx, 0.012, cz + 0.3);
+    grupo.add(resplandor);
     // Cuerpo invisible para poder elegir el rack con un clic
     const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(RACK_ANCHO, alto, RACK_FONDO), new THREE.MeshBasicMaterial({ visible: false }));
     cuerpo.userData.propia = true;
@@ -176,7 +281,7 @@ export function crearVista3D(contenedor, eventos) {
     zocalo.position.set(cx, 0.01, zf + 0.22);
     grupo.add(zocalo);
 
-    const rack = { malla: cuerpo, zocalo, serviceId: s.id, centro: new THREE.Vector3(cx, alto / 2, cz), alto, etiqueta: etiqueta(s.name, 'imp3d-etq--servicio') };
+    const rack = { malla: cuerpo, zocalo, barra, resplandor, serviceId: s.id, centro: new THREE.Vector3(cx, alto / 2, cz), alto, etiqueta: etiqueta(s.name, 'imp3d-etq--servicio') };
     racks.push(rack);
 
     // Equipos de abajo hacia arriba
@@ -187,10 +292,13 @@ export function crearVista3D(contenedor, eventos) {
       chasis.position.set(cx, y, cz);
       const frente = new THREE.Mesh(geoFrente, matFrente.ok);
       frente.position.set(cx, y, zf - 0.08);
-      const led = new THREE.Mesh(geoLed, matLed);
-      led.position.set(cx + RACK_ANCHO / 2 - 0.32, y, zf - 0.04);
-      grupo.add(chasis, frente, led);
-      const eq = { chasis, frente, led, serviceId: s.id, componentId: c.id, serverId: c.serverId, y, zf, etiqueta: etiqueta(c.nombre, 'imp3d-etq--servidor') };
+      const led = new THREE.Mesh(geoLed, matLed.ok);
+      led.position.set(cx + RACK_ANCHO / 2 - 0.32, y + 0.05, zf - 0.04);
+      const led2 = new THREE.Mesh(geoLed, matLed.ok);
+      led2.position.set(cx + RACK_ANCHO / 2 - 0.32, y - 0.05, zf - 0.04);
+      grupo.add(chasis, frente, led, led2);
+      const eq = { chasis, frente, led, led2, salida: 0, salidaObjetivo: 0, serviceId: s.id, componentId: c.id, serverId: c.serverId, y, zf, etiqueta: etiqueta(c.nombre, 'imp3d-etq--servidor') };
+      eq.etiqueta.dataset.servicio = s.name;
       equipos.push(eq);
       porComp.set(c.id, eq);
     });
@@ -256,6 +364,9 @@ export function crearVista3D(contenedor, eventos) {
     for (const r of racks) {
       const s = porServicio.get(r.serviceId);
       r.zocalo.material = matZocalo[s.estado] || matZocalo.ok;
+      r.barra.material = matZocalo[s.estado] || matZocalo.ok;
+      r.resplandor.material.color.setHex(COLORES[s.estado] || COLORES.ok);
+      r.resplandor.material.opacity = s.seleccionado ? 0.75 : 0.45;
       r.etiqueta.classList.toggle('es-sel', Boolean(s.seleccionado));
       r.etiqueta.dataset.estado = s.estado;
     }
@@ -264,12 +375,10 @@ export function crearVista3D(contenedor, eventos) {
     for (const e of equipos) {
       const estado = estadoComp.get(`${e.serviceId}:${e.componentId}`) || 'ok';
       e.frente.material = matFrente[estado] || matFrente.ok;
-      // El equipo simulado sale un poco del rack, como al extraerlo
-      const salida = estado === 'simulado' ? 0.35 : 0;
-      e.chasis.position.z = e.zf - RACK_FONDO / 2 + salida;
-      e.frente.position.z = e.zf - 0.08 + salida;
-      e.led.position.z = e.zf - 0.04 + salida;
-      e.led.visible = estado !== 'caido';
+      // El equipo simulado sale un poco del rack, como al extraerlo (se anima en cuadro())
+      e.salidaObjetivo = estado === 'simulado' ? 0.35 : 0;
+      e.led.material = matLed[estado] || matLed.ok;
+      e.led2.material = matLed[estado] || matLed.ok;
       if (estado === 'simulado') haySimulado = true;
       e.etiqueta.dataset.estado = estado;
       e.etiqueta.classList.toggle('es-sel', e.componentId === datos.componenteSel && e.serviceId === datos.servicioSel);
@@ -281,7 +390,7 @@ export function crearVista3D(contenedor, eventos) {
       l.linea.material.opacity = cae ? 1 : 0.75;
     }
     bucle = haySimulado;
-    if (!bucle) matFrente.simulado.emissiveIntensity = 0.35;
+    if (!bucle) matFrente.simulado.emissiveIntensity = 0.45;
     pedirDibujo();
   }
 
@@ -357,7 +466,7 @@ export function crearVista3D(contenedor, eventos) {
     const tam = limites.getSize(new THREE.Vector3());
     const vfov = THREE.MathUtils.degToRad(camara.fov);
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camara.aspect);
-    const d = Math.max((tam.x / 2) / Math.tan(hfov / 2), (tam.y / 2) / Math.tan(vfov / 2)) * 1.12 + tam.z / 2;
+    const d = Math.max((tam.x / 2) / Math.tan(hfov / 2), (tam.y / 2) / Math.tan(vfov / 2)) * 0.98 + tam.z / 2;
     const pos = centro.clone().add(new THREE.Vector3(0.12, 0.32, 1).normalize().multiplyScalar(d));
     if (animar) volarA(pos, centro);
     else { camara.position.copy(pos); controles.target.copy(centro); controles.update(); pedirDibujo(); }
@@ -390,8 +499,9 @@ export function crearVista3D(contenedor, eventos) {
       document.removeEventListener('visibilitychange', alVolver);
       controles.dispose();
       limpiar();
-      [geoChasis, geoFrente, geoLed].forEach((g) => g.dispose());
-      [matChasis, matMarco, matLed, ...Object.values(matFrente), ...Object.values(matZocalo)].forEach((m) => m.dispose());
+      [geoChasis, geoFrente, geoLed, geoResplandor, piso.geometry].forEach((g) => g.dispose());
+      [matChasis, matMarco, matArista, piso.material, ...Object.values(matLed), ...Object.values(matFrente), ...Object.values(matZocalo)].forEach((m) => m.dispose());
+      [texFrente, texResplandor, fondo].forEach((t) => t.dispose());
       renderer.dispose();
       renderer.domElement.remove();
       capaEtiquetas.remove();

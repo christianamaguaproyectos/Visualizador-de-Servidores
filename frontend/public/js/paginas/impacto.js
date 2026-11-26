@@ -240,29 +240,29 @@ function nombresComponentes(s, ids) {
   return ids.map((id) => s.components.find((x) => String(x.id) === String(id))).filter(Boolean).map((x) => nombre(x.serverId)).join(', ');
 }
 
+/**
+ * Estado de un servidor del servicio con la simulación. Lo usan las tarjetas y la vista 3D,
+ * así las dos muestran siempre lo mismo:
+ *   azul el simulado, rojo lo que deja de funcionar (todo si el servicio cae) y verde lo que sigue.
+ */
+function estadoSimulacion(s, c) {
+  const sim = simulacionDe(s.id);
+  if (!sim) return { estado: 'ok', clase: '', etiqueta: null, soloEstado: false };
+  if (st.simulados.includes(String(c.serverId))) return { estado: 'simulado', clase: ' es-simulado', etiqueta: 'Caída simulada', soloEstado: false };
+  const caida = sim.componentesCaidos.find((x) => String(x.serverId) === String(c.serverId));
+  if (caida || sim.estado === 'NO_FUNCIONA') {
+    const etiqueta = caida && caida.caida.motivo === 'HOST' ? `Deja de funcionar · ${textoCaida(caida.caida)}` : 'Deja de funcionar';
+    return { estado: 'caido', clase: ' es-caido', etiqueta, soloEstado: true };
+  }
+  return { estado: 'ok', clase: ' es-funciona', etiqueta: 'Sigue funcionando', soloEstado: true };
+}
+
 /** Una tarjeta por servidor: qué hace, qué pasa si cae y cómo está ahora */
 function tablaComponentes(s, comps) {
-  const sim = simulacionDe(s.id);
-  const caidos = new Map((sim?.componentesCaidos || []).map((c) => [String(c.serverId), c]));
   return h('ul', { class: 'imp-comps' }, comps.map((c) => {
     const sv = servidor(c.serverId);
     const simulado = st.simulados.includes(String(c.serverId));
-    // Con la simulación: azul el servidor simulado, rojo lo que deja de funcionar por su caída
-    // (todo, si el servicio deja de funcionar) y verde lo que sigue funcionando
-    const caida = caidos.get(String(c.serverId));
-    let claseSim = '';
-    let etiquetaSim = null;
-    if (sim && simulado) {
-      claseSim = ' es-simulado';
-      etiquetaSim = 'Caída simulada';
-    } else if (caida || sim?.estado === 'NO_FUNCIONA') {
-      claseSim = ' es-caido';
-      etiquetaSim = caida && caida.caida.motivo === 'HOST' ? `Deja de funcionar · ${textoCaida(caida.caida)}` : 'Deja de funcionar';
-    } else if (sim) {
-      claseSim = ' es-funciona';
-      etiquetaSim = 'Sigue funcionando';
-    }
-    const soloEstado = Boolean(sim) && !simulado;
+    const { clase: claseSim, etiqueta: etiquetaSim, soloEstado } = estadoSimulacion(s, c);
     return h('li', { class: `imp-comp imp-comp--${(NIVEL[c.impact] || NIVEL.SIN_DEFINIR).clase}${claseSim}` },
       etiquetaSim ? h('p', { class: 'imp-comp__sim' }, etiquetaSim) : null,
       h('div', { class: 'imp-comp__cabecera' },
@@ -379,14 +379,8 @@ document.addEventListener('fullscreenchange', () => {
   if (!dentro && caja && caja.parentElement !== document.body) document.body.append(caja);
 });
 
-/** Estado de una tarjeta (el mismo criterio que la vista de tarjetas) */
-function estadoTarjeta(s, c) {
-  const sim = simulacionDe(s.id);
-  if (!sim) return 'ok';
-  if (st.simulados.includes(String(c.serverId))) return 'simulado';
-  if (sim.estado === 'NO_FUNCIONA' || sim.componentesCaidos.some((x) => String(x.id) === String(c.id))) return 'caido';
-  return 'ok';
-}
+/** Estado de una tarjeta para la vista 3D (misma función que las tarjetas) */
+const estadoTarjeta = (s, c) => estadoSimulacion(s, c).estado;
 const ESTADO_RACK = { NO_FUNCIONA: 'caido', PARCIAL: 'limitado', REVISAR: 'limitado', FUNCIONA: 'ok' };
 
 function actualizar3D() {
@@ -413,8 +407,6 @@ function actualizar3D() {
   if (aviso) aviso.replaceChildren(...[s ? bloqueSimulacionServicio(s) : null].filter(Boolean));
 }
 
-const TEXTO_ESTADO = { ok: 'Operativo', caido: 'Fuera de servicio', simulado: 'Caída simulada', limitado: 'Operación degradada' };
-
 /** Panel con las mismas opciones que la tarjeta del servidor elegido */
 function renderPanel3D() {
   const panel = st.el3d?.querySelector('#imp3d-panel');
@@ -424,7 +416,7 @@ function renderPanel3D() {
   if (!c) { panel.hidden = true; panel.replaceChildren(); return; }
   const sv = servidor(c.serverId);
   const simulado = st.simulados.includes(String(c.serverId));
-  const estado = estadoTarjeta(s, c);
+  const { estado, etiqueta, soloEstado } = estadoSimulacion(s, c);
   panel.hidden = false;
   // Node.replaceChildren escribiría «null» como texto: solo se pasan nodos
   panel.replaceChildren(...[
@@ -434,11 +426,14 @@ function renderPanel3D() {
         h('h4', { class: 'imp3d__panel-nombre' }, nombre(c.serverId))),
       h('button', { type: 'button', class: 'imp3d__cerrar', 'aria-label': 'Cerrar', onClick: () => { st.sel3d = null; render(); } }, '×')),
     h('p', { class: 'imp-comp__sub' }, [String(sv?.ip || '').split(/[\s,;]+/)[0], ubicacion(sv)].filter(Boolean).join(' · ')),
-    h('p', { class: `imp3d__estado imp3d__estado--${estado}` }, TEXTO_ESTADO[estado]),
+    h('div', { class: 'imp3d__panel-estados' },
+      etiqueta ? h('span', { class: `imp3d__estado imp3d__estado--${estado}` }, etiqueta) : null,
+      pildoraEnLinea()),
     h('p', { class: 'imp-comp__rol' }, c.role || 'Función sin describir'),
-    h('div', { class: 'imp-comp__si-cae' }, h('span', { class: 'imp-comp__etq' }, 'Si cae:'), pildoraNivel(c.impact)),
-    c.impactDetail ? h('p', { class: 'imp-comp__texto' }, c.impactDetail) : null,
-    c.impact !== 'TOTAL' && c.alsoFails?.length
+    // Igual que la tarjeta: durante la simulación, rojo y verde solo muestran su estado
+    soloEstado ? null : h('div', { class: 'imp-comp__si-cae' }, h('span', { class: 'imp-comp__etq' }, 'Si cae:'), pildoraNivel(c.impact)),
+    !soloEstado && c.impactDetail ? h('p', { class: 'imp-comp__texto' }, c.impactDetail) : null,
+    !soloEstado && c.impact !== 'TOTAL' && c.alsoFails?.length
       ? h('p', { class: 'imp-comp__texto' }, h('strong', {}, 'Si cae, también se caen: '), nombresComponentes(s, c.alsoFails)) : null,
     h('div', { class: 'imp-comp__acciones' },
       h('button', {
