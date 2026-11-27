@@ -329,7 +329,16 @@ function bloqueVista3D() {
       h('div', { class: 'imp3d__escena', id: 'imp3d-escena' }),
       h('div', { class: 'imp3d__barra' },
         h('button', { type: 'button', class: 'imp3d__btn', onClick: () => st.vista3d?.encuadrar() }, 'Vista general'),
-        h('button', { type: 'button', class: 'imp3d__btn', onClick: () => st.vista3d?.enfocarServicio(st.servicioSel) }, 'Acercar al servicio'),
+        // Lista de servicios: al elegir uno se selecciona y la cámara se acerca a su rack
+        h('select', {
+          class: 'imp3d__btn imp3d__ir', id: 'imp3d-ir', 'aria-label': 'Acercar a un servicio',
+          onChange: (ev) => {
+            const s = st.datos?.services.find((x) => String(x.id) === ev.currentTarget.value);
+            ev.currentTarget.value = '';
+            if (!s) return;
+            st.servicioSel = s.id; st.sel3d = null; render(); st.vista3d?.enfocarServicio(s.id);
+          },
+        }),
         h('button', {
           type: 'button', class: 'imp3d__btn', 'aria-pressed': 'false',
           onClick: (ev) => { const on = st.vista3d?.alternarEtiquetas(); ev.currentTarget.setAttribute('aria-pressed', on ? 'true' : 'false'); },
@@ -409,6 +418,12 @@ function actualizar3D() {
     }),
   });
   renderPanel3D();
+  const ir = st.el3d?.querySelector('#imp3d-ir');
+  if (ir) {
+    ir.replaceChildren(h('option', { value: '' }, 'Acercar a servicio…'),
+      ...st.datos.services.map((x) => h('option', { value: String(x.id) }, x.name)));
+    ir.value = '';
+  }
   const aviso = st.el3d?.querySelector('#imp3d-aviso');
   const s = st.datos.services.find((x) => x.id === st.servicioSel);
   if (aviso) aviso.replaceChildren(...[s ? bloqueSimulacionServicio(s) : null].filter(Boolean));

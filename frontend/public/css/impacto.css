@@ -236,3 +236,9 @@ body.imp3d-abierta { overflow: hidden; }
 .imp3d-etq--servidor[data-estado="caido"] { border-left-color: #f04438; }
 .imp3d-etq--servidor[data-estado="simulado"] { border-left-color: #84adff; }
 .imp3d__btn { backdrop-filter: blur(6px); }
+
+/* Vista 3D: lista para acercarse a un servicio */
+.imp3d__ir { max-width: 220px; padding-right: 28px; appearance: none; -webkit-appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, #e2e8f0 50%), linear-gradient(135deg, #e2e8f0 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.imp3d__ir option { background: #0f172a; color: #e2e8f0; }
