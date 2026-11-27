@@ -5,6 +5,9 @@
 ### 🛡️ Si vas a ejecutar la **Auditoría de Seguridad y Plan de Mejora (2026)**
 👉 Empieza aquí: [**AUDITORIA-SEGURIDAD-Y-PLAN-MEJORA-2026.md**](./AUDITORIA-SEGURIDAD-Y-PLAN-MEJORA-2026.md)
 
+### Si eres **Auditor**
+👉 Empieza aquí: [**INFORME-AUDITORIA-ETAPAS-1-Y-2.md**](./INFORME-AUDITORIA-ETAPAS-1-Y-2.md) — qué se hizo en las dos etapas, controles vigentes, evidencia y pendientes
+
 ### Si eres **Usuario/Admin**
 👉 Empieza aquí: [**GUIA-RAPIDA.md**](./GUIA-RAPIDA.md)
 
