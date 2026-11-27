@@ -382,7 +382,8 @@ export function crearVista3D(contenedor, eventos) {
       if (estado === 'simulado') haySimulado = true;
       e.etiqueta.dataset.estado = estado;
       e.etiqueta.classList.toggle('es-sel', e.componentId === datos.componenteSel && e.serviceId === datos.servicioSel);
-      e.etiqueta.classList.toggle('es-visible', e.serviceId === datos.servicioSel || estado !== 'ok' || Boolean(datos.etiquetasTodas));
+      // Los nombres solo con «Todos los nombres»; si no, al pasar el mouse o al elegir el equipo
+      e.etiqueta.classList.toggle('es-visible', Boolean(datos.etiquetasTodas));
     }
     for (const l of enlaces) {
       const cae = estadoComp.get(`${l.serviceId}:${l.hasta}`) === 'caido';

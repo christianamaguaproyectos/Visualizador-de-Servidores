@@ -10,12 +10,7 @@ import { apiJson } from '../dominios/ui-system/apiFetch.js';
 import { confirmAction } from '../dominios/ui-system/modalConfirm.js';
 
 const $ = (sel) => document.querySelector(sel);
-const toast = (msg, tipo = 'info', ms) => {
-  window.showToast?.(msg, tipo, ms);
-  // En pantalla completa solo se ve ese elemento: los avisos se muestran dentro de él
-  const caja = document.querySelector('.toast-container');
-  if (caja && document.fullscreenElement && caja.parentElement !== document.fullscreenElement) document.fullscreenElement.append(caja);
-};
+const toast = (msg, tipo = 'info', ms) => window.showToast?.(msg, tipo, ms);
 const enc = encodeURIComponent;
 const INTERVALO_MS = 30000;
 
@@ -187,7 +182,7 @@ function renderDetalle() {
   }
   const comps = [...s.components].sort((a, b) => nombre(a.serverId).localeCompare(nombre(b.serverId), 'es', { numeric: true }));
 
-  cont.replaceChildren(...[
+  const partes = [
     h('div', { class: 'imp-detalle__cabecera' },
       h('div', {},
         h('h2', {}, s.name),
@@ -204,7 +199,17 @@ function renderDetalle() {
     st.vista === '3d' ? bloqueVista3D() : null,
     st.vista !== '3d' && comps.length ? tablaComponentes(s, comps) : null,
     st.vista !== '3d' && !comps.length ? h('p', { class: 'imp-vacio' }, 'Este servicio todavía no tiene servidores.') : null,
-  ].filter(Boolean));
+  ].filter(Boolean);
+  // La vista 3D no se saca de la página al redibujar: así no se mueve la pantalla,
+  // no se pierde la pantalla completa y la escena sigue tal cual
+  const i = partes.indexOf(st.el3d);
+  if (i >= 0 && st.el3d.parentElement === cont) {
+    for (const n of [...cont.childNodes]) if (n !== st.el3d) n.remove();
+    st.el3d.before(...partes.slice(0, i));
+    st.el3d.after(...partes.slice(i + 1));
+  } else {
+    cont.replaceChildren(...partes);
+  }
 }
 
 /** Resultado de la simulación para un servicio (null si no se simula nada) */
@@ -294,6 +299,7 @@ function leerVista() {
 }
 
 function cambiarVista(v) {
+  if (v !== '3d' && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   st.vista = v;
   try { localStorage.setItem('impacto.vista', v); } catch { /* sin almacenamiento: no se recuerda */ }
   render();
@@ -363,20 +369,21 @@ async function iniciar3D() {
 }
 
 /** Pantalla completa de la vista 3D (el mismo botón entra y sale) */
+// Se pone en pantalla completa toda la página y la maqueta la cubre: así las ventanas de
+// Editar/Quitar, las confirmaciones y las notificaciones se ven encima sin salir de ella
 function alternarPantallaCompleta() {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-  else st.el3d?.requestFullscreen?.().catch(() => toast('El navegador no permitió la pantalla completa', 'warning'));
+  else document.documentElement.requestFullscreen?.().catch(() => toast('El navegador no permitió la pantalla completa', 'warning'));
 }
 document.addEventListener('fullscreenchange', () => {
-  const dentro = Boolean(st.el3d && document.fullscreenElement === st.el3d);
+  const dentro = Boolean(document.fullscreenElement);
+  document.body.classList.toggle('imp3d-abierta', dentro);
+  st.el3d?.classList.toggle('es-completa', dentro);
   const boton = st.el3d?.querySelector('#imp3d-completa');
   if (boton) {
     boton.textContent = dentro ? 'Salir de pantalla completa' : 'Pantalla completa';
     boton.setAttribute('aria-pressed', dentro ? 'true' : 'false');
   }
-  // Al salir, los avisos vuelven a la página
-  const caja = document.querySelector('.toast-container');
-  if (!dentro && caja && caja.parentElement !== document.body) document.body.append(caja);
 });
 
 /** Estado de una tarjeta para la vista 3D (misma función que las tarjetas) */

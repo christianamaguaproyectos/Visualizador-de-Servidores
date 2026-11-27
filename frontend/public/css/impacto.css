@@ -94,7 +94,7 @@ html, body { height: 100%; }
 
 
 .imp-dialogo {
-  width: min(520px, calc(100vw - 32px)); border: 1px solid var(--color-border, #e4e7ec); border-radius: var(--radius-md, 12px);
+  width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow-y: auto; border: 1px solid var(--color-border, #e4e7ec); border-radius: var(--radius-md, 12px);
   padding: 20px; box-shadow: var(--shadow-3); color: inherit;
 }
 .imp-dialogo::backdrop { background: rgba(16, 24, 40, 0.45); }
@@ -217,8 +217,11 @@ html, body { height: 100%; }
 }
 
 /* Pantalla completa y aviso de simulación dentro de la escena 3D */
-.imp3d:fullscreen { border-radius: 0; }
-.imp3d:fullscreen .imp3d__escena { height: 100vh; min-height: 0; }
+/* La página entera está en pantalla completa y la maqueta la cubre; las ventanas
+   (formularios, confirmaciones y notificaciones) quedan por encima */
+.imp3d.es-completa { position: fixed; inset: 0; z-index: 99990; border-radius: 0; }
+.imp3d.es-completa .imp3d__escena { height: 100vh; min-height: 0; }
+body.imp3d-abierta { overflow: hidden; }
 .imp3d__btn--completa { margin-left: 6px; border-color: rgba(132, 173, 255, .6); }
 .imp3d__aviso-sim { position: absolute; left: 12px; bottom: 32px; width: min(460px, calc(100% - 24px)); }
 .imp3d__aviso-sim:empty { display: none; }
