@@ -14,6 +14,8 @@
   <link rel="stylesheet" href="/css/toast.css" data-toast-css />
   <link rel="stylesheet" href="/css/indicadores-estado.css" />
   <link rel="stylesheet" href="/css/fisicos-racks.css" />
+  <link rel="stylesheet" href="/css/iconos.css" />
+  <link rel="stylesheet" href="/css/fondo-suave.css" />
   <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
 
 </head>
@@ -23,22 +25,22 @@
     <h1>Racks Físicos</h1>
     <div class="meta">
       <span id="updatedAt"></span>
-      <input id="searchServers" type="search" placeholder="🔍 Buscar servidor..."
-        class="filtro-campo filtro-campo--sin-outline" />
+      <input id="searchServers" type="search" placeholder="Buscar servidor..."
+        class="filtro-campo filtro-campo--sin-outline ic-campo-buscar" />
       <select id="filterStatus" class="filtro-campo">
         <option value="all">Todos</option>
-        <option value="critico">Críticos 🔴</option>
-        <option value="no_critico">No Críticos 🟢</option>
-        <option value="mantenimiento">En Mantenimiento 🛠️</option>
+        <option value="critico">Críticos</option>
+        <option value="no_critico">No Críticos</option>
+        <option value="mantenimiento">En Mantenimiento</option>
       </select>
-      <button id="btnAddServer" class="home-btn btn btn-primary" title="Agregar nuevo servidor">➕ Agregar Servidor</button>
-      <button id="btnAddRack" class="home-btn btn btn-primary" title="Agregar nuevo rack">🗄️ Agregar Rack</button>
-      <button id="btnExportExcel" class="home-btn btn btn-secondary" title="Exportar servidores físicos a Excel">📊 Exportar
+      <button id="btnAddServer" class="home-btn btn btn-primary" title="Agregar nuevo servidor"><span class="ic ic-plus" aria-hidden="true"></span>Agregar Servidor</button>
+      <button id="btnAddRack" class="home-btn btn btn-primary" title="Agregar nuevo rack"><span class="ic ic-rack" aria-hidden="true"></span>Agregar Rack</button>
+      <button id="btnExportExcel" class="home-btn btn btn-secondary" title="Exportar servidores físicos a Excel"><span class="ic ic-excel" aria-hidden="true"></span>Exportar
         Excel</button>
-      <button id="btnToggleLabels" class="home-btn btn btn-secondary" title="Mostrar/Ocultar etiquetas de IP y hostname">👁️ Mostrar
+      <button id="btnToggleLabels" class="home-btn btn btn-secondary" title="Mostrar/Ocultar etiquetas de IP y hostname"><span class="ic ic-ojo" aria-hidden="true"></span>Mostrar
         etiquetas</button>
 
-      <button id="btnInicio" class="btn btn-primary">🔄 Actualizar datos</button>
+      <button id="btnInicio" class="btn btn-primary"><span class="ic ic-recargar" aria-hidden="true"></span>Actualizar datos</button>
     </div>
   </header>
   <div class="overview u-oculto" id="overview"></div>
@@ -59,15 +61,15 @@
   <div class="modal-overlay u-oculto" id="serverModal">
     <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="serverModalTitle">
       <div class="modal-header">
-        <h3 id="serverModalTitle">🖥️ Agregar Servidor Físico</h3>
-        <button class="modal-close" id="serverModalClose">✕ Cerrar</button>
+        <h3 id="serverModalTitle"><span class="ic ic-servidor" aria-hidden="true"></span>Agregar Servidor Físico</h3>
+        <button class="modal-close" id="serverModalClose"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
       </div>
       <div class="modal-body">
         <form id="serverForm">
           <input type="hidden" id="serverId" />
 
           <fieldset>
-            <legend>📋 Información Básica</legend>
+            <legend><span class="ic ic-lista" aria-hidden="true"></span>Información Básica</legend>
             <div class="form-grid-2">
               <div class="form-field">
                 <label for="serverNombre">Nombre del Servidor *</label>
@@ -95,7 +97,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>🗄️ Ubicación en Rack</legend>
+            <legend><span class="ic ic-rack" aria-hidden="true"></span>Ubicación en Rack</legend>
             <div class="form-field">
               <label for="serverRack">Rack *</label>
               <select id="serverRack" required></select>
@@ -120,7 +122,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>⚙️ Hardware</legend>
+            <legend><span class="ic ic-chip" aria-hidden="true"></span>Hardware</legend>
             <div class="form-grid-2">
               <div class="form-field">
                 <label for="serverMarca">Marca</label>
@@ -160,9 +162,9 @@
               </div>
             </div>
             <div class="form-field">
-              <label>💿 Discos</label>
+              <label><span class="ic ic-disco" aria-hidden="true"></span>Discos</label>
               <div id="discosContainer"></div>
-              <button type="button" id="btnAddDisco" class="btn-add-disco">➕ Agregar Disco</button>
+              <button type="button" id="btnAddDisco" class="btn-add-disco"><span class="ic ic-plus" aria-hidden="true"></span>Agregar Disco</button>
               <input type="hidden" id="serverDiscos" />
             </div>
             <div class="form-field">
@@ -176,7 +178,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>💾 Storage</legend>
+            <legend><span class="ic ic-bd" aria-hidden="true"></span>Storage</legend>
             <div class="form-grid-2">
               <div class="form-field">
                 <label for="serverStorage">Referencia Storage</label>
@@ -204,7 +206,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>💿 Software</legend>
+            <legend><span class="ic ic-capas" aria-hidden="true"></span>Software</legend>
             <div class="form-field">
               <label for="serverSO">Sistema Operativo</label>
               <input type="text" id="serverSO" placeholder="Windows Server 2022, Ubuntu 20.04..." />
@@ -216,14 +218,14 @@
           </fieldset>
 
           <fieldset>
-            <legend>🔧 Estado y Mantenimiento</legend>
+            <legend><span class="ic ic-llave" aria-hidden="true"></span>Estado y Mantenimiento</legend>
             <div class="form-grid-2">
               <div class="form-field">
                 <label for="serverEstado">Estado (Prioridad)</label>
                 <select id="serverEstado">
-                  <option value="CRITICO">🔴 CRÍTICO (Servidor importante)</option>
-                  <option value="NO_CRITICO" selected>🟢 NO CRÍTICO</option>
-                  <option value="MANTENIMIENTO">🛠️ EN MANTENIMIENTO</option>
+                  <option value="CRITICO">CRÍTICO (Servidor importante)</option>
+                  <option value="NO_CRITICO" selected>NO CRÍTICO</option>
+                  <option value="MANTENIMIENTO">EN MANTENIMIENTO</option>
                 </select>
               </div>
               <div class="form-field">
@@ -259,7 +261,7 @@
 
           <div>
             <button type="button" id="serverFormCancel">Cancelar</button>
-            <button type="submit">💾 Guardar Servidor</button>
+            <button type="submit"><span class="ic ic-guardar" aria-hidden="true"></span>Guardar Servidor</button>
           </div>
         </form>
       </div>
@@ -270,8 +272,8 @@
   <div class="modal-overlay u-oculto" id="rackAddModal">
     <div class="modal-content" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <h3>🗄️ Agregar Rack</h3>
-        <button class="modal-close" id="rackAddModalClose">✕ Cerrar</button>
+        <h3><span class="ic ic-rack" aria-hidden="true"></span>Agregar Rack</h3>
+        <button class="modal-close" id="rackAddModalClose"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
       </div>
       <div class="modal-body">
         <form id="rackForm">
@@ -281,7 +283,7 @@
           </div>
           <div>
             <button type="button" id="rackFormCancel">Cancelar</button>
-            <button type="submit">✅ Crear Rack</button>
+            <button type="submit"><span class="ic ic-check" aria-hidden="true"></span>Crear Rack</button>
           </div>
         </form>
       </div>

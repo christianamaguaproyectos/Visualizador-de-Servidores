@@ -301,7 +301,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   if (toggleBtn && !isVirtuales) {
 
-    const setBtnText = () => toggleBtn.textContent = SHOW_SERVER_LABELS ? '🙈 Ocultar detalles tecnicos' : '👁️ Mostrar detalles tecnicos';
+    const setBtnText = () => { toggleBtn.innerHTML = SHOW_SERVER_LABELS ? '<span class="ic ic-ojo-no" aria-hidden="true"></span>Ocultar detalles tecnicos' : '<span class="ic ic-ojo" aria-hidden="true"></span>Mostrar detalles tecnicos'; };
 
     setBtnText();
 
@@ -367,14 +367,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         document.body.removeChild(a);
 
-        showToast('✅ Excel exportado correctamente');
+        showToast('Excel exportado correctamente');
 
       } catch (err) {
 
         if (esCancelacionPorSalida(err)) return;
         console.error('Error exportando:', err);
 
-        showToast('❌ Error al exportar Excel');
+        showToast('Error al exportar Excel');
 
       }
 
@@ -443,11 +443,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const titleEl = document.getElementById('rackModalTitle');
 
-    if (titleEl) titleEl.textContent = '🖥️ Agregar Host';
+    if (titleEl) titleEl.innerHTML = '<span class="ic ic-servidor" aria-hidden="true"></span>Agregar Host';
 
     const submitBtn = document.getElementById('rackFormSubmit');
 
-    if (submitBtn) submitBtn.textContent = '✅ Crear Host';
+    if (submitBtn) submitBtn.innerHTML = '<span class="ic ic-check" aria-hidden="true"></span>Crear Host';
 
     rackAddModal.style.display = 'flex';
 
@@ -496,7 +496,7 @@ document.addEventListener('DOMContentLoaded', function () {
     confirmAction({
       title: 'Cambios sin guardar',
       message: 'Tienes cambios sin guardar en este formulario. ¿Deseas guardarlos antes de cerrar?',
-      confirmText: '💾 Guardar',
+      confirmText: 'Guardar',
       cancelText: 'Descartar',
       tone: 'primary'
     }).then((guardar) => {
@@ -568,14 +568,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         document.body.removeChild(a);
 
-        showToast('✅ Excel exportado correctamente');
+        showToast('Excel exportado correctamente');
 
       } catch (err) {
 
         if (esCancelacionPorSalida(err)) return;
         console.error('Error exportando:', err);
 
-        showToast('❌ Error al exportar Excel');
+        showToast('Error al exportar Excel');
 
       }
 
@@ -599,11 +599,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
       const titleEl = document.getElementById('rackModalTitle');
 
-      if (titleEl) titleEl.textContent = '🖥️✏️ Editar Host';
+      if (titleEl) titleEl.innerHTML = '<span class="ic ic-lapiz" aria-hidden="true"></span>Editar Host';
 
       const submitBtn = document.getElementById('rackFormSubmit');
 
-      if (submitBtn) submitBtn.textContent = '💾 Guardar Host';
+      if (submitBtn) submitBtn.innerHTML = '<span class="ic ic-guardar" aria-hidden="true"></span>Guardar Host';
 
 
 
@@ -895,9 +895,9 @@ document.addEventListener('DOMContentLoaded', function () {
       const items = racks.map((r, idx) => {
         const page = Math.floor(idx / pageSize) + 1;
         const isPageStart = idx % pageSize === 0;
-        const pageDivider = isPageStart ? `<div class="rack-order-divider">📄 Página ${page}</div>` : '';
+        const pageDivider = isPageStart ? `<div class="rack-order-divider"><span class="ic ic-pagina" aria-hidden="true"></span>Página ${page}</div>` : '';
         return `${pageDivider}<div class="rack-order-item" draggable="true" data-rack-idx="${idx}" data-rack-name="${encodeURIComponent(r.name)}">
-          <span class="rack-order-handle">☰</span>
+          <span class="rack-order-handle"><span class="ic ic-arrastrar ic-solo" aria-hidden="true"></span></span>
           <span class="rack-order-name">${fmt(r.name)}</span>
           <span class="rack-order-page">Pág ${page}</span>
           <span class="rack-order-servers">${r.servers?.length || 0} srv</span>
@@ -913,8 +913,8 @@ document.addEventListener('DOMContentLoaded', function () {
     modal.innerHTML = `
       <div class="modal-content rack-order-modal" role="dialog" aria-modal="true">
         <div class="modal-header">
-          <h3>🔧 Organizar Racks en Páginas</h3>
-          <button class="modal-close" id="rackOrderClose">✕ Cerrar</button>
+          <h3><span class="ic ic-cuadricula" aria-hidden="true"></span>Organizar Racks en Páginas</h3>
+          <button class="modal-close" id="rackOrderClose"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
         </div>
         <div class="modal-body">
           <p class="rack-order-hint">Arrastra los racks o usa las flechas ▲▼ para cambiar su orden. Los racks se distribuirán en páginas de <strong>${pageSize}</strong> racks.</p>
@@ -922,8 +922,8 @@ document.addEventListener('DOMContentLoaded', function () {
             ${renderList()}
           </div>
           <div class="rack-order-actions">
-            <button type="button" class="btn btn-secondary" id="rackOrderReset">🔄 Restablecer orden original</button>
-            <button type="button" class="btn btn-primary" id="rackOrderSave">💾 Guardar orden</button>
+            <button type="button" class="btn btn-secondary" id="rackOrderReset"><span class="ic ic-recargar" aria-hidden="true"></span>Restablecer orden original</button>
+            <button type="button" class="btn btn-primary" id="rackOrderSave"><span class="ic ic-guardar" aria-hidden="true"></span>Guardar orden</button>
           </div>
         </div>
       </div>
@@ -1025,8 +1025,8 @@ document.addEventListener('DOMContentLoaded', function () {
           <span class="rack-pagination__summary">Mostrando ${from}-${to} de ${pager.total}</span>
         </div>
         <div class="rack-pagination__center">
-          <button type="button" class="btn btn-secondary btn-sm" id="btnOrganizarRacks" title="Reorganizar racks entre páginas">🔧 Organizar Racks</button>
-          ${hasCustomOrder ? '<span class="rack-order-badge" title="Orden personalizado activo">✨ Orden personalizado</span>' : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="btnOrganizarRacks" title="Reorganizar racks entre páginas"><span class="ic ic-cuadricula" aria-hidden="true"></span>Organizar Racks</button>
+          ${hasCustomOrder ? '<span class="rack-order-badge" title="Orden personalizado activo"><span class="ic ic-destellos" aria-hidden="true"></span>Orden personalizado</span>' : ''}
         </div>
         <div class="rack-pagination__right">
           <button type="button" class="btn btn-secondary btn-sm" data-rack-page-action="first" ${pager.page <= 1 ? 'disabled' : ''}>Primera</button>
@@ -2096,9 +2096,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
       <div class="view-actions vista-acciones-flotantes">
 
-        <button class="view-edit-btn btn-mini btn-mini--azul" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Editar">✏️</button>
+        <button class="view-edit-btn btn-mini btn-mini--azul" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Editar" aria-label="Editar"><span class="ic ic-lapiz ic-solo" aria-hidden="true"></span></button>
 
-        <button class="view-delete-btn btn-mini btn-mini--rojo" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Eliminar">🗑️</button>
+        <button class="view-delete-btn btn-mini btn-mini--rojo" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Eliminar" aria-label="Eliminar"><span class="ic ic-basura ic-solo" aria-hidden="true"></span></button>
 
       </div>
 
@@ -2134,7 +2134,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         <button id="btnCreateView" class="home-btn btn-color-verde btn-grande">
 
-          ✨ Crear Nueva Vista
+          <span class="ic ic-destellos" aria-hidden="true"></span>Crear Nueva Vista
 
         </button>
 
@@ -2154,7 +2154,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     <div class="virtual-subnav">
 
-      <button class="subnav-btn" data-virtual-mode="${encodeURIComponent(mode)}">← Volver</button>
+      <button class="subnav-btn" data-virtual-mode="${encodeURIComponent(mode)}"><span class="ic ic-atras" aria-hidden="true"></span>Volver</button>
 
       <h2>${fmt(title)}</h2>
 
@@ -2203,9 +2203,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
           <div class="virtual-option-actions">
 
-             <button class="view-edit-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Editar nombre">✏️</button>
+             <button class="view-edit-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Editar nombre" aria-label="Editar nombre"><span class="ic ic-lapiz ic-solo" aria-hidden="true"></span></button>
 
-             <button class="view-delete-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Eliminar clúster">🗑️</button>
+             <button class="view-delete-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Eliminar clúster" aria-label="Eliminar clúster"><span class="ic ic-basura ic-solo" aria-hidden="true"></span></button>
 
           </div>
 
@@ -2685,7 +2685,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             <div class="host-card__title">
 
-              <span class="host-card__icon" aria-hidden="true">🖥️</span>
+              <span class="host-card__icon" aria-hidden="true"><span class="ic ic-servidor ic-solo" aria-hidden="true"></span></span>
 
               <div>
 
@@ -2698,7 +2698,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
             </div>
 
-            <button class="btn-edit-host btn-mini btn-mini--azul u-mr-8" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Editar nombre del host">✏️ Editar</button>
+            <button class="btn-edit-host btn-mini btn-mini--azul u-mr-8" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Editar nombre del host"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
 
             <span class="host-card__count">${vmCount} VMs</span>
 
@@ -2802,8 +2802,8 @@ document.addEventListener('DOMContentLoaded', function () {
               ${estadoHtml}
             </div>
             <div class="u-fila-gap-5">
-              <button class="server-btn-edit" data-server-id="${encodeURIComponent(s.id)}" title="Editar servidor">✏️</button>
-              <button class="server-btn-delete" data-server-id="${encodeURIComponent(s.id)}" data-server-name="${encodeURIComponent(s.hostname || s.nombre || '')}" title="Eliminar servidor">🗑️</button>
+              <button class="server-btn-edit" data-server-id="${encodeURIComponent(s.id)}" title="Editar servidor" aria-label="Editar servidor"><span class="ic ic-lapiz ic-solo" aria-hidden="true"></span></button>
+              <button class="server-btn-delete" data-server-id="${encodeURIComponent(s.id)}" data-server-name="${encodeURIComponent(s.hostname || s.nombre || '')}" title="Eliminar servidor" aria-label="Eliminar servidor"><span class="ic ic-basura ic-solo" aria-hidden="true"></span></button>
             </div>
           </div>`;
     };
@@ -2835,9 +2835,9 @@ document.addEventListener('DOMContentLoaded', function () {
         <h2>${fmt(rack.name)}</h2>
         <div class="muted">${rack.servers.length} servidores${ocupacionHtml}</div>
         <div class="u-fila-gap-10">
-          ${isVirtuales ? `<button id="btnAddVMToHost" class="home-btn btn-color-verde" title="Agregar VM a este host">➕ Agregar VM</button>` : ''}
-          <button id="btnDeleteRack" class="home-btn btn-color-rojo" title="Eliminar rack">🗑️ Eliminar Rack</button>
-          <button id="btnBackRackDetail" class="back-btn">← Volver</button>
+          ${isVirtuales ? `<button id="btnAddVMToHost" class="home-btn btn-color-verde" title="Agregar VM a este host"><span class="ic ic-plus" aria-hidden="true"></span>Agregar VM</button>` : ''}
+          <button id="btnDeleteRack" class="home-btn btn-color-rojo" title="Eliminar rack"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar Rack</button>
+          <button id="btnBackRackDetail" class="back-btn"><span class="ic ic-atras" aria-hidden="true"></span>Volver</button>
         </div>
       </div>
       ${cuerpoHtml}
@@ -3147,15 +3147,15 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const crudButtons = `
 
-    <button class="home-btn btn-color-azul u-ml-10" id="btnEditServer">✏️ Editar</button>
+    <button class="home-btn btn-color-azul u-ml-10" id="btnEditServer"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
 
-    <button class="home-btn btn-color-rojo-oscuro u-ml-10" id="btnDeleteServer">🗑️ Eliminar</button>
+    <button class="home-btn btn-color-rojo-oscuro u-ml-10" id="btnDeleteServer"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
 
   `;
 
 
 
-    const back = `<div class="u-fila-derecha"><button class="back-btn" id="btnBackView">← Volver</button>${crudButtons}</div>`;
+    const back = `<div class="u-fila-derecha"><button class="back-btn" id="btnBackView"><span class="ic ic-atras" aria-hidden="true"></span>Volver</button>${crudButtons}</div>`;
 
     app.innerHTML = `<div class="scrollable">${renderErrorBlock(DATA.meta?.error)}${back}${serverCard(s)}</div>`;
 

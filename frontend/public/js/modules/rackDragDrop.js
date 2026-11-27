@@ -215,18 +215,18 @@ class RackDragDrop {
       // Actualizar mensaje del indicador
       if (emptyUnit) {
         const unitLabel = emptyUnit.querySelector('.unit-label')?.textContent || emptyUnit.getAttribute('data-position') || '?';
-        this.showIndicator(`📍 Soltar en posición ${unitLabel}`);
+        this.showIndicator(`Soltar en posición ${unitLabel}`);
       } else if (targetServer && targetServer !== this.draggedElement) {
         const targetName = targetServer.querySelector('.server-name')?.textContent ||
           targetServer.getAttribute('data-server-name') || 'servidor';
-        this.showIndicator(`🔄 Intercambiar con ${targetName}`);
+        this.showIndicator(`Intercambiar con ${targetName}`);
       } else if (rack) {
         const rackName = rack.querySelector('.rack-content h2')?.textContent ||
           decodeURIComponent(rack.getAttribute('data-name') || 'rack');
         if (rackName !== this.sourceRack) {
-          this.showIndicator(`➡️ Mover a ${rackName}`);
+          this.showIndicator(`Mover a ${rackName}`);
         } else {
-          this.showIndicator(`📦 Arrastrando: ${this.draggedServer?.name || 'servidor'}`);
+          this.showIndicator(`Arrastrando: ${this.draggedServer?.name || 'servidor'}`);
         }
       }
     }

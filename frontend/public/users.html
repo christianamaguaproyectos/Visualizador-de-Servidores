@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="/css/ui-system.css" />
   <link rel="stylesheet" href="/nav-styles.css" />
   <link rel="stylesheet" href="/css/toast.css" data-toast-css />
+  <link rel="stylesheet" href="/css/iconos.css" />
+  <link rel="stylesheet" href="/css/fondo-suave.css" />
   <link rel="icon" type="image/jpeg" href="/favicon.jpg">
 </head>
 
@@ -31,7 +33,7 @@
         <h2 class="u-m-0">Usuarios del Sistema</h2>
         <p class="usuarios-subtitulo">Gestiona los usuarios y sus permisos</p>
       </div>
-      <button id="btnAddUser">➕ Agregar Usuario</button>
+      <button id="btnAddUser"><span class="ic ic-usuario-mas" aria-hidden="true"></span>Agregar Usuario</button>
     </div>
 
     <div class="users-table">
@@ -91,7 +93,7 @@
         <div class="form-group" id="passwordGroup">
           <label for="password">Contraseña (opcional)</label>
           <input type="password" id="password" minlength="8" placeholder="Dejar vacío para enviar invitación por email">
-          <small id="passwordHint" class="u-oculto usuarios-pista">💡 Si dejas este campo vacío, se enviará un email de invitación al usuario para que establezca su propia contraseña.</small>
+          <small id="passwordHint" class="u-oculto usuarios-pista"><span class="ic ic-info" aria-hidden="true"></span>Si dejas este campo vacío, se enviará un email de invitación al usuario para que establezca su propia contraseña.</small>
         </div>
 
         <div class="modal-actions">

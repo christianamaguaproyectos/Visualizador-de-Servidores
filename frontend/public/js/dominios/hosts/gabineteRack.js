@@ -188,7 +188,7 @@ export function construirAvisoSinUbicarHtml(sinUbicar = [], estados = new Map())
   if (!sinUbicar.length) return '';
   const n = sinUbicar.length;
   return `<details class="gab-aviso" role="note">
-  <summary>⚠ ${n} ${n === 1 ? 'servidor no cabe' : 'servidores no caben'} en el rack o no tiene${n === 1 ? '' : 'n'} posición libre</summary>
+  <summary><span class="ic ic-aviso" aria-hidden="true"></span>${n} ${n === 1 ? 'servidor no cabe' : 'servidores no caben'} en el rack o no tiene${n === 1 ? '' : 'n'} posición libre</summary>
   <ul class="gab-lista">${sinUbicar.map((s) => itemServidorHtml(s, estados)).join('')}</ul>
 </details>`;
 }
