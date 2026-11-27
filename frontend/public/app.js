@@ -86,6 +86,7 @@ document.addEventListener('DOMContentLoaded', function () {
       '.server-btn-edit',
       '.server-btn-delete',
       '.btn-edit-host',
+      '.btn-delete-host',
       '.view-edit-btn',
       '.view-delete-btn'
     ];
@@ -646,6 +647,58 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!Number.isInteger(id) || id <= 0) return;
 
       window.openRackModalForEdit({ id, name: decodeURIComponent(encodedName) });
+    });
+
+    // Botón "Eliminar" de cada host. Usa la misma API que «Eliminar Rack» del detalle
+    // (DELETE /api/racks/:id, solo administradores). Si el host tiene VMs, la API lo rechaza
+    // y se pide una segunda confirmación que avisa que esas VMs también se eliminan.
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-delete-host');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isReadOnlyUser()) {
+        showReadOnlyToast();
+        return;
+      }
+      const id = Number(btn.getAttribute('data-host-id'));
+      const nombreHost = decodeURIComponent(btn.getAttribute('data-host-name') || '');
+      if (!Number.isInteger(id) || id <= 0) return;
+
+      const ok = await confirmAction({
+        title: 'Eliminar host',
+        message: `¿Eliminar el host «${nombreHost}»?`,
+        confirmText: 'Eliminar host',
+        tone: 'danger'
+      });
+      if (!ok) return;
+
+      try {
+        // Cuántas VMs tiene registradas (si tiene, se avisa antes de borrar)
+        const detalle = await fetch(`/api/racks/${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const vms = Number(detalle?.serverCount) || 0;
+        if (vms > 0) {
+          const conVms = await confirmAction({
+            title: 'El host tiene VMs',
+            message: `«${nombreHost}» tiene ${vms} máquina${vms === 1 ? '' : 's'} virtual${vms === 1 ? '' : 'es'} registrada${vms === 1 ? '' : 's'}. Si continúas, también se eliminará${vms === 1 ? '' : 'n'} del inventario.`,
+            confirmText: 'Eliminar host y sus VMs',
+            tone: 'danger'
+          });
+          if (!conVms) return;
+        }
+        const res = await fetch(`/api/racks/${id}${vms > 0 ? '?force=true' : ''}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const datos = await res.json().catch(() => ({}));
+          showToast(datos.error || 'No se pudo eliminar el host', 'error');
+          return;
+        }
+        showToast('Host eliminado', 'success');
+        if (window.loadAllData) window.loadAllData();
+        else location.reload();
+      } catch (err) {
+        console.error('Error eliminando host:', err);
+        showToast('Error de conexión al eliminar el host', 'error');
+      }
     });
 
 
@@ -2698,7 +2751,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
             </div>
 
-            <button class="btn-edit-host btn-mini btn-mini--azul u-mr-8" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Editar nombre del host"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
+            <div class="host-card__acciones">
+              <button class="btn-edit-host btn-mini btn-mini--azul" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Editar nombre del host"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
+              <button class="btn-delete-host btn-mini btn-mini--rojo" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Eliminar host"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
+            </div>
 
             <span class="host-card__count">${vmCount} VMs</span>
 
