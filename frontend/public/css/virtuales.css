@@ -1,0 +1,136 @@
+/*
+ * Servidores Virtuales (/virtuales): estados de los botones (hover/focus/active legibles con
+ * el sistema común), tarjetas de vista, subtítulo del encabezado y LED de monitoreo por VM.
+ * Se carga al final de virtual.html.
+ */
+
+/* Encabezado */
+.virtual-page .header-subtitle { margin: 2px 0 0; font-size: var(--text-sm); color: var(--color-text-secondary); }
+
+/* Botones del encabezado: primario azul con texto blanco, secundario azul claro */
+.virtual-page .header-action { transition: background-color var(--dur-media) ease, box-shadow var(--dur-media) ease, transform var(--dur-rapida) ease, color var(--dur-media) ease; }
+.virtual-page .header-action.btn-primary { background: var(--color-primary-600); border-color: transparent; color: #fff; }
+.virtual-page .header-action.btn-primary:hover:not(:disabled) { background: var(--color-primary-700); color: #fff; }
+.virtual-page .header-action.btn-secondary { background: var(--color-primary-100); border-color: #d0ddff; color: var(--color-primary-700); }
+.virtual-page .header-action.btn-secondary:hover:not(:disabled) { background: #dbe7ff; color: var(--color-primary-700); }
+.virtual-page .header-action.action-reload::before { background: currentColor; }
+.virtual-page .header-action:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.virtual-page .header-action:active:not(:disabled) { transform: translateY(1px); }
+
+/* Tarjetas "Clusters" / "VMware vSphere" / vistas creadas */
+.virtual-page .virtual-option {
+  background: var(--color-bg-surface); color: var(--color-text-primary);
+  border: 1px solid var(--color-border); box-shadow: var(--shadow-1);
+  transition: border-color var(--dur-media) ease, box-shadow var(--dur-media) ease, transform var(--dur-media) ease, background-color var(--dur-media) ease;
+}
+.virtual-page .virtual-option:hover { background: var(--color-primary-50); color: var(--color-text-primary); border-color: #b2ccff; box-shadow: var(--shadow-2); transform: translateY(-2px); }
+.virtual-page .virtual-option:focus-visible { outline: none; box-shadow: var(--focus-ring), var(--shadow-2); }
+.virtual-page .virtual-option:active { transform: translateY(0); }
+.virtual-page .virtual-option__label { color: var(--color-text-primary); }
+.virtual-page .virtual-option__desc { color: var(--color-text-secondary); }
+
+/* "Crear nueva vista": verde con contraste suficiente */
+.virtual-page .btn-color-verde { background: var(--color-success-700) !important; color: #fff !important; } /* gana al !important de estilos-sin-inline.css */
+.virtual-page .btn-color-verde:hover:not(:disabled) { background: #0b6139 !important; }
+.virtual-page .btn-color-verde:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Leyenda y estado consolidado */
+.virtual-page #app > .gab-leyenda { margin: 20px auto 0; width: min(1400px, calc(100% - 48px)); }
+.virtual-page .cluster-section__header .estado-consolidado { margin-top: 6px; }
+
+/* LED de monitoreo en cada VM */
+.virtual-page .vm-node { position: relative; }
+.virtual-page .vm-node .vm-led { position: absolute; top: 6px; right: 6px; }
+
+/* .u-oculto gana a display de .header-action ("Usuarios" solo para superadmin) */
+.virtual-page .u-oculto { display: none; }
+
+/* VMs: texto oscuro y hover azul muy claro (el estilo genérico de <button> las dejaba con texto blanco) */
+.virtual-page .vm-node { color: var(--color-text-primary); }
+.virtual-page .vm-node:hover { background: var(--color-primary-50); color: var(--color-text-primary); }
+.virtual-page .vm-node:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Clústeres: columnas con espacio para las tarjetas de host (sin desbordar ni barra horizontal) */
+.virtual-page .cluster-container { grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); }
+.virtual-page .cluster-hosts { overflow: visible; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.virtual-page .host-card { min-width: 0; max-width: none; }
+.virtual-page .host-card__header { flex-wrap: wrap; gap: 8px; }
+.virtual-page .host-card__header .estado-consolidado { margin-top: 6px; }
+
+/* Todos los hosts: una sola columna ancha y VMs sin host debajo */
+.virtual-page .cluster-container--todos { grid-template-columns: minmax(0, 1fr); }
+
+/* Acciones de la tarjeta del host: Editar y Eliminar juntos */
+.virtual-page .host-card__acciones { display: inline-flex; gap: 6px; align-items: center; }
+
+/* ── Buscador por vista con sugerencias ──────────────────────────────────────── */
+.virtual-page .header-search[hidden] { display: none !important; }
+.virtual-page .header-search { display: flex; gap: 8px; align-items: center; }
+.virtual-page .buscador-vm { position: relative; flex: 1; min-width: 0; }
+.virtual-page .vm-sugerencias {
+  position: absolute; z-index: 50; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none;
+  max-height: 340px; overflow-y: auto; background: var(--color-bg-surface, #fff); border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 12px; box-shadow: 0 12px 28px rgba(15, 23, 42, .14);
+}
+.virtual-page .vm-sugerencias[hidden] { display: none; }
+.virtual-page .vm-sugerencia { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.virtual-page .vm-sugerencia[aria-selected="true"], .virtual-page .vm-sugerencia[data-i]:hover { background: var(--color-primary-50, #eff4ff); }
+.virtual-page .vm-sugerencia__nombre { font-weight: 600; font-size: 13px; color: var(--color-text-primary, #101828); }
+.virtual-page .vm-sugerencia__meta { font-size: 12px; color: var(--color-text-secondary, #475467); }
+.virtual-page .vm-sugerencia mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; }
+.virtual-page .vm-sugerencia--info { cursor: default; font-size: 12px; color: var(--color-text-secondary, #475467); }
+.virtual-page .filtro-campo-virtual { flex: none; }
+.virtual-page .vm-node.vm-elegida { box-shadow: 0 0 0 3px #2563eb, 0 8px 20px rgba(37, 99, 235, .25); }
+
+/* ── Inicio: tarjetas ordenadas, con conteo real y acciones con texto ────────── */
+.virtual-page .virtual-option-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); max-width: 1000px; margin: 0 auto; }
+.virtual-page .virtual-card {
+  display: flex; flex-direction: column; background: var(--color-bg-surface, #fff); border: 1px solid var(--color-border, #e2e8f0);
+  border-radius: 16px; box-shadow: var(--shadow-1); overflow: hidden; transition: box-shadow var(--dur-media) ease, border-color var(--dur-media) ease;
+}
+.virtual-page .virtual-card:hover { border-color: #b2ccff; box-shadow: var(--shadow-2); }
+.virtual-page .virtual-card .virtual-option { flex: 1; width: 100%; border: 0; border-radius: 0; box-shadow: none; transform: none; }
+.virtual-page .virtual-card .virtual-option:hover { transform: none; box-shadow: none; }
+.virtual-page .virtual-option__conteo {
+  margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--color-primary-700, #114bb5);
+  background: var(--color-primary-50, #eff4ff); border-radius: 999px; padding: 3px 10px;
+}
+.virtual-page .virtual-card__acciones {
+  display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--color-border, #e2e8f0); background: #fafbfc;
+}
+.virtual-page .virtual-card__acciones--nota { font-size: 12px; color: var(--color-text-secondary, #667085); min-height: 46px; align-items: center; }
+.virtual-page .virtual-card__btn {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+  background: #fff; color: var(--color-primary-700, #114bb5); border: 1px solid #d0ddff; cursor: pointer; line-height: 1.2;
+}
+.virtual-page .virtual-card__btn:hover { background: var(--color-primary-50, #eff4ff); }
+.virtual-page .virtual-card__btn .ic { width: 14px; height: 14px; color: currentColor; }
+.virtual-page .virtual-card__btn--peligro { color: #b42318; border-color: #fecdca; }
+.virtual-page .virtual-card__btn--peligro:hover { background: #fef3f2; }
+.virtual-page .virtual-menu__actions { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.virtual-page .virtual-menu__secundario {
+  display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 4px 8px; cursor: pointer;
+  font-size: 13px; font-weight: 600; color: var(--color-primary-700, #114bb5);
+}
+.virtual-page .virtual-menu__secundario:hover { text-decoration: underline; }
+.virtual-page .virtual-menu__secundario .ic { width: 14px; height: 14px; color: currentColor; }
+
+/* Clúster: acciones con texto en vez de iconos sueltos */
+.virtual-page .virtual-option-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* VM: tarjeta con «Editar» y «Eliminar» debajo */
+.virtual-page .vm-tile { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; max-width: 120px; }
+.virtual-page .vm-tile .vm-node { width: 100%; }
+.virtual-page .vm-tile--dim .vm-acciones { opacity: .35; }
+.virtual-page .vm-acciones { display: flex; gap: 4px; justify-content: center; }
+.virtual-page .vm-accion {
+  flex: 1; padding: 3px 4px; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1.2; cursor: pointer;
+  background: #fff; color: var(--color-primary-700, #114bb5); border: 1px solid #d0ddff;
+}
+.virtual-page .vm-accion:hover { background: var(--color-primary-50, #eff4ff); }
+.virtual-page .vm-accion.vm-eliminar { color: #b42318; border-color: #fecdca; }
+.virtual-page .vm-accion.vm-eliminar:hover { background: #fef3f2; }
+.virtual-page .header-search:not([hidden]) { flex: 1 1 460px; min-width: 320px; max-width: 520px; }
+.virtual-page .buscador-vm input { width: 100%; }
+.virtual-page .vm-sugerencias { min-width: 340px; }
+.virtual-page .vm-sugerencia::before, .virtual-page .vm-sugerencia::marker { content: none; display: none; }

@@ -5,8 +5,14 @@
 ### 🛡️ Si vas a ejecutar la **Auditoría de Seguridad y Plan de Mejora (2026)**
 👉 Empieza aquí: [**AUDITORIA-SEGURIDAD-Y-PLAN-MEJORA-2026.md**](./AUDITORIA-SEGURIDAD-Y-PLAN-MEJORA-2026.md)
 
+### Si eres **Auditor**
+👉 Empieza aquí: [**INFORME-AUDITORIA-ETAPAS-1-Y-2.md**](./INFORME-AUDITORIA-ETAPAS-1-Y-2.md) — qué se hizo en las dos etapas, controles vigentes, evidencia y pendientes
+
 ### Si eres **Usuario/Admin**
 👉 Empieza aquí: [**GUIA-RAPIDA.md**](./GUIA-RAPIDA.md)
+
+### Si vas a **usar la base de datos real**
+👉 Sigue: [**GUIA-BASE-DATOS-REAL.md**](./GUIA-BASE-DATOS-REAL.md) (respaldo, conexión, actualización del esquema sin perder datos y comprobación)
 
 ### Si necesitas **Configurar Acceso en Red**
 👉 Lee esto: [**ACCESO-RED.md**](./ACCESO-RED.md) y [**SEGURIDAD-RED.md**](./SEGURIDAD-RED.md)
@@ -154,8 +160,11 @@
 ### 🏗️ Arquitectura y Diseño
 1. [ARQUITECTURA.md](./ARQUITECTURA.md) → Documento completo
 2. [COMPARACION.md](./COMPARACION.md) → Ejemplos visuales
+3. [GUIA-USUARIO.md](./GUIA-USUARIO.md#monitoreo-de-servicios-y-servidores) → Monitoreo de servicios y servidores (centro de datos 3D, qué pasa con cada servicio si cae un servidor, reporte de caídas)
+4. [API-REST.md](./API-REST.md) → Referencia de endpoints (incluye Impacto de servicios)
 
 ### 🔄 Migración
+0. [GUIA-BASE-DATOS-REAL.md](./GUIA-BASE-DATOS-REAL.md) → Poner al día una base existente con `scripts/actualizar-bd.js`
 1. [GUIA-RAPIDA.md](./GUIA-RAPIDA.md) → Sección "Migración Permanente"
 2. [REFACTORIZACION.md](./REFACTORIZACION.md) → "Cómo Usar la Nueva Arquitectura"
 

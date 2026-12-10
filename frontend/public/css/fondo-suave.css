@@ -1,0 +1,16 @@
+/*
+ * Fondo suave para Racks Físicos, Servidores Virtuales y Usuarios: en lugar de blanco puro,
+ * un blanco más tenue que cansa menos la vista. Solo cambia los colores de fondo.
+ */
+:root {
+  --color-bg-app: #eef2f7;
+  --color-bg-surface: #f9fafc;
+  --color-bg-sunken: #f3f6fa;
+}
+body { background: var(--color-bg-app); }
+/* Zonas que tenían blanco puro escrito directamente */
+body > header,
+.virtual-page .virtual-subnav,
+.virtual-page .cluster-section,
+.virtual-page .host-card,
+.users-table { background: var(--color-bg-surface); }

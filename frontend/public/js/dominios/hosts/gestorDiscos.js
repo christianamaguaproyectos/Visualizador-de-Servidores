@@ -45,7 +45,8 @@ function crearFilaDisco(slot = '', cantidad = '', capacidad = '', fru = '') {
   botonEliminar.className = 'disco-remove';
   botonEliminar.style.cssText = ESTILO_BOTON_ELIMINAR_DISCO;
   botonEliminar.title = 'Eliminar disco';
-  botonEliminar.textContent = '🗑️';
+  botonEliminar.innerHTML = '<span class="ic ic-basura ic-solo" aria-hidden="true"></span>';
+  botonEliminar.setAttribute('aria-label', 'Eliminar disco');
   botonEliminar.addEventListener('click', () => fila.remove());
 
   fila.appendChild(inputSlot);

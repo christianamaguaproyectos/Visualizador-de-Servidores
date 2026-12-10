@@ -114,6 +114,24 @@ Funciones auxiliares puras:
 - Sin efectos secundarios
 - Reutilizables en toda la aplicación
 
+### **Módulo de Impacto de servicios**
+Qué le pasa a cada servicio (por ejemplo, JD Edwards) si cae uno de sus servidores: papel de cada servidor en el servicio, estado actual según Monitoreo y simulación de caídas. Sigue la misma separación por capas:
+
+| Pieza | Archivo | Responsabilidad |
+|-------|---------|-----------------|
+| Rutas | `backend/src/routes/impactoRoutes.js` | `/api/impacto`; lectura y simulación para usuarios autenticados, escritura con `requireAdmin` (+ CSRF global) |
+| Controlador | `backend/src/controllers/impactoController.js` | Valida la entrada, llama al servicio y delega los errores a `errorHandler` |
+| Validación | `backend/src/dtos/impactoDto.js` | Funciones puras de validación y normalización (IDs, nivel de impacto, textos, límites) |
+| Servicio | `backend/src/services/impactoService.js` | Acceso a PostgreSQL con el pool compartido y transacciones; cruce servidor ↔ host de monitoreo; CRUD de servicios y componentes |
+| Cálculo | `backend/src/services/impactoCalculo.js` | Lógica **pura** (sin BD): propagación de la caída (VM → host) y estado de cada servicio; probada con pruebas unitarias |
+| Esquema | `scripts/sql/08-schema.impacto.sql`, `scripts/sql/09-schema.simulaciones.sql` + `backend/prisma/schema.prisma` | Tablas `inventory.services`, `inventory.service_components`, `inventory.service_component_falls`, `inventory.simulations` e `inventory.simulation_falls` |
+| Reporte | `backend/src/services/reporteCaidasService.js` | Excel de caídas reales (Monitoreo) y simuladas, cruzadas con inventario y servicios; solo lectura |
+| Página | `frontend/public/js/paginas/impacto.js` + `frontend/public/js/dominios/ui-system/sugerencias.js` | Página `/impacto`: fichas, formularios, buscadores con sugerencias, mover VM de host y renombrar (por `PUT /api/servers/:id` y `/move`) |
+| Centro de datos 3D | `frontend/public/js/paginas/centroDatos3d.js` | Sala con todos los racks y las mesas de computadoras (VMs) del inventario; dibuja bajo demanda y junta las piezas fijas para ahorrar recursos |
+| Vista 3D | `frontend/public/js/paginas/impacto3d.js` + `backend/src/routes/vendorThreeRoutes.js` | Pasillo de racks en three.js (se descarga solo al elegir *Vista 3D*; dibuja bajo demanda). three.js se sirve desde el propio servidor en `/vendor/three` con una lista cerrada de módulos, sin CDN (lo exige la CSP) |
+
+Endpoints: [API-REST.md](./API-REST.md#️-impacto-de-servicios).
+
 ## 🔄 Flujo de Datos
 
 ```

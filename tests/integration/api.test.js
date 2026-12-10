@@ -2,6 +2,7 @@
 // Se omiten si no hay TEST_POSTGRES_URL (ver tests/helpers/appDePrueba.js).
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 import {
   CREDENCIALES, clienteHttp, crearUsuarios, iniciarApp, motivoParaOmitir, prepararBaseDeDatos,
 } from '../helpers/appDePrueba.js';
@@ -114,12 +115,53 @@ describe('API (integración)', { skip: omitir || false }, () => {
       assert.equal(s.storage, 'SAN-CI');
     });
 
+    test('/api/data incluye racks sin tipo con servidores físicos y los servidores sin rack', async () => {
+      assert.equal((await admin.api('POST', '/api/racks', { body: { name: 'RACK-CI-SINTIPO', raw_name: 'RACK-CI-SINTIPO' } })).status, 201);
+      const r = await admin.api('POST', '/api/servers', { body: { type: 'fisicos', nombre: 'SRV-CI-SINTIPO', rack_norm: 'RACK-CI-SINTIPO', rack_raw: 'RACK-CI-SINTIPO', ip: '10.50.0.9' } });
+      assert.equal(r.status, 201);
+      const bd = new pg.Client({ connectionString: process.env.TEST_POSTGRES_URL });
+      await bd.connect();
+      try {
+        await bd.query("UPDATE inventory.racks SET type = NULL WHERE name = 'RACK-CI-SINTIPO'");
+        await bd.query("INSERT INTO inventory.servers (type, identity_key, nombre, ip) VALUES ('fisicos', 'ci:sin-rack', 'SRV-CI-SINRACK', '10.50.0.10') ON CONFLICT DO NOTHING");
+      } finally { await bd.end(); }
+      const { data } = await admin.api('GET', '/api/data?type=fisicos');
+      const rack = data.racks.find((x) => x.name === 'RACK-CI-SINTIPO');
+      assert.ok(rack, 'el rack sin tipo aparece');
+      assert.ok(rack.servers.some((s) => s.nombre === 'SRV-CI-SINTIPO'));
+      const sinRack = data.servers.find((s) => s.nombre === 'SRV-CI-SINRACK');
+      assert.ok(sinRack && sinRack.rackId == null, 'el servidor sin rack llega en servers con rackId nulo');
+    });
+
     test('clúster duplicado -> 409 y el proceso sigue vivo', async () => {
       assert.ok([200, 201].includes((await admin.api('POST', '/api/clusters', { body: { name: 'Cluster CI', key: 'cluster-ci' } })).status));
       const dup = await admin.api('POST', '/api/clusters', { body: { name: 'Cluster CI', key: 'cluster-ci' } });
       assert.equal(dup.status, 409);
       assert.equal((await admin.api('GET', '/api/clusters/abc')).status, 400);
       assert.equal((await admin.api('GET', '/api/clusters')).status, 200);
+      assert.equal(app.proceso.exitCode, null);
+    });
+
+    test('cuerpo JSON inválido -> 400 y cuerpo demasiado grande -> 413 (no 500)', async () => {
+      const { data } = await admin.api('GET', '/api/auth/csrf');
+      const inicioLog = app.salida().length;
+      const enviar = (cuerpo) => fetch(`${app.base}/api/clusters`, {
+        method: 'POST',
+        headers: { cookie: admin.cookie, 'x-csrf-token': data.csrfToken, 'content-type': 'application/json' },
+        body: cuerpo,
+      });
+
+      const malo = await enviar('{json roto');
+      assert.equal(malo.status, 400);
+      const cuerpoMalo = await malo.json();
+      assert.equal(cuerpoMalo.code, 'VALIDATION_ERROR');
+      assert.doesNotMatch(cuerpoMalo.error, /Unexpected|SyntaxError|position/);
+
+      const grande = await enviar(JSON.stringify({ name: 'x'.repeat(300 * 1024) }));
+      assert.equal(grande.status, 413);
+      assert.equal((await grande.json()).code, 'PAYLOAD_TOO_LARGE');
+
+      assert.doesNotMatch(app.salida().slice(inicioLog), /Error no manejado/, 'no se registran como errores no manejados');
       assert.equal(app.proceso.exitCode, null);
     });
   });

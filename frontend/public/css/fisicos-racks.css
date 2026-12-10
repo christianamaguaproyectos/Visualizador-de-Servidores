@@ -1,0 +1,115 @@
+/*
+ * Servidores Físicos (/fisicos): racks dibujados como gabinetes de 42U con cada servidor en
+ * su unidad, criticidad de inventario y LED de monitoreo. Se carga al final de index.html.
+ * Fila y alto de cada servidor: clases gab-r-N (fila de inicio) y gab-s-N (unidades) al
+ * final del archivo (sin estilos en línea por la CSP).
+ */
+
+/* ── Página: el documento hace el desplazamiento (cabecera fija arriba) ─────────── */
+body.ui-plataforma { display: block; height: auto; min-height: 100%; }
+body.ui-plataforma > main#app { height: auto; overflow: visible; padding-bottom: 32px; }
+body.ui-plataforma #app .scrollable { max-height: none; overflow: visible; }
+body.ui-plataforma header { gap: 16px; flex-wrap: wrap; }
+body.ui-plataforma header h1 { white-space: nowrap; font: 700 var(--text-2xl)/1.15 var(--font-family-display); color: var(--color-text-primary); }
+body.ui-plataforma header .meta { flex-wrap: wrap; justify-content: flex-end; gap: 8px 10px; }
+body.ui-plataforma #updatedAt { font-size: var(--text-sm); color: var(--color-text-muted); }
+body.ui-plataforma .overview { padding: 16px 20px 0; gap: 14px; }
+body.ui-plataforma .overview .stat-card { background: var(--color-bg-surface); border-color: var(--color-border); box-shadow: var(--shadow-1); border-radius: var(--radius-md); padding: 12px 16px; }
+body.ui-plataforma .overview .stat-card .value { font: 700 var(--text-2xl)/1.2 var(--font-family-display); }
+body.ui-plataforma .rack-pagination { padding: 14px 20px 0; }
+/* .u-oculto gana a display de .btn (p. ej. "Usuarios" solo se muestra a superadmin) */
+body.ui-plataforma .u-oculto { display: none; }
+
+/* ── Cuadrícula de racks ─────────────────────────────────────────────────────── */
+.gab-grid {
+  display: grid; gap: 16px; padding: 16px 20px 8px;
+  grid-template-columns: repeat(auto-fill, minmax(205px, 1fr));
+  align-items: start;
+}
+.gab-card {
+  position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  padding: 12px 10px 14px; background: var(--color-bg-surface);
+  border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+  cursor: pointer; transition: box-shadow var(--dur-media) ease, transform var(--dur-media) ease, border-color var(--dur-media) ease;
+}
+.gab-card:hover { box-shadow: var(--shadow-2); border-color: #c7d7fe; transform: translateY(-1px); }
+.gab-card.drop-target { border-color: var(--color-primary-500); box-shadow: 0 0 0 3px rgba(47, 111, 230, .25), var(--shadow-2); }
+.gab-card__cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.gab-card__cab h2 { margin: 0; font: 700 var(--text-lg)/1.25 var(--font-family-display); color: var(--color-text-primary); overflow-wrap: anywhere; }
+.gab-card__sub { margin-top: 2px; font-size: var(--text-xs); color: var(--color-text-muted); }
+.gab-card__ocup { flex: none; padding: 3px 8px; border-radius: var(--radius-pill); background: var(--color-primary-100); color: var(--color-primary-700); font: 700 var(--text-xs)/1.4 var(--font-family-mono); }
+.gab-card__kpis { display: flex; flex-wrap: wrap; gap: 6px; }
+.gab-kpi { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--color-bg-soft); font-size: var(--text-xs); font-weight: 600; color: var(--color-text-secondary); }
+.gab-barra { height: 5px; border-radius: 3px; background: var(--color-bg-soft); overflow: hidden; }
+.gab-barra > span { display: block; height: 100%; background: linear-gradient(90deg, var(--color-primary-500), #22b8cf); }
+.gab-card .rack-tech-hint { display: none; font-size: var(--text-xs); color: var(--color-text-secondary); border-top: 1px dashed var(--color-border); padding-top: 8px; }
+.gab-card .rack-tech-hint.mostrar { display: block; }
+.gab-card .rack-tech-hint__row { margin: 2px 0; }
+
+
+/* Vista de un rack: gabinete a la izquierda, lista del inventario a la derecha */
+.rack-detail--gab { max-width: 1400px; }
+.rack-detail__cuerpo { display: grid; grid-template-columns: minmax(360px, 440px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.rack-detail__cuerpo .rack-servers-list { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); align-content: start; }
+.rack-detail__cuerpo .server-item { gap: 12px; padding: 14px 16px; }
+.rack-detail__cuerpo .gab-leyenda { margin: 12px 0 0; }
+.rack-detail__resumen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.server-item .server-status { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--text-xs); font-weight: 700; }
+.server-item .server-led-linea { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--text-xs); color: var(--color-text-muted); }
+
+/* Ficha del servidor: indicadores bajo el título */
+.ficha-indicadores { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: -4px 0 12px; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.ficha-indicadores span { display: inline-flex; align-items: center; gap: 6px; }
+body.ui-plataforma .u-fila-derecha { flex-wrap: wrap; gap: 8px; padding: 12px 20px 0; }
+
+/* Tooltip de una unidad */
+.slot-tooltip .gab-tip { display: grid; gap: 3px; font-size: 12px; }
+.slot-tooltip .gab-tip__fila { display: flex; align-items: center; gap: 6px; }
+
+@media (max-width: 960px) {
+  .rack-detail__cuerpo { grid-template-columns: minmax(0, 1fr); }
+  .gab-leyenda__nota { margin-left: 0; }
+}
+
+
+/* Paginación: hover legible (azul claro con texto azul oscuro) */
+body.ui-plataforma .rack-pagination .btn-secondary:hover:not(:disabled) { background: #dbe7ff; color: var(--color-primary-700); border-color: #b2ccff; }
+body.ui-plataforma .rack-pagination .btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Estado vacío centrado */
+body.ui-plataforma #app > .loading { text-align: center; padding: 64px 20px; color: var(--color-text-secondary); }
+body.ui-plataforma #app > .loading h2 { margin: 0 0 8px; font: 700 var(--text-xl)/1.3 var(--font-family-display); color: var(--color-text-primary); }
+
+/* Servidores sin rack: una fila completa bajo los racks */
+.gab-grid--sin-rack { grid-template-columns: minmax(0, 1fr); }
+/* Paginación deshabilitada (una sola página): sin cambio de color al pasar el mouse */
+body.ui-plataforma .rack-pagination .btn-secondary:disabled,
+body.ui-plataforma .rack-pagination .btn-secondary:disabled:hover { background: var(--color-bg-soft); color: var(--color-text-muted); border-color: var(--color-border); cursor: not-allowed; opacity: .8; }
+
+/* Racks Físicos: sin las luces de monitoreo (círculos); quedan solo los cuadrados de criticidad */
+.gab .gab-led, .gab-lista__srv .gab-led, .gab-leyenda__grupo:has(.gab-led), .server-item .server-led-linea { display: none; }
+
+/* Vista general: racks más anchos (menos por fila) y unidades un poco más bajas, para que no se vean apretados ni alargados */
+.gab-grid:not(.gab-grid--sin-rack) { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 20px; }
+
+/* Organizar Racks → Abrir: espacios de cada servidor del rack */
+.rack-esp-modal { max-width: 760px; }
+.rack-esp-modal .modal-header { gap: 12px; }
+.rack-esp-modal .modal-close { flex-shrink: 0; white-space: nowrap; font-size: 14px; padding: 6px 12px; display: inline-flex; align-items: center; gap: 4px; }
+.rack-order-open { flex-shrink: 0; }
+.rack-esp-tabla-caja { max-height: 55vh; overflow: auto; border: 1px solid #e2e8f0; border-radius: 12px; }
+.rack-esp-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rack-esp-tabla th { position: sticky; top: 0; background: #f8fafc; text-align: left; padding: 8px 10px; color: #475569; font-weight: 600; border-bottom: 1px solid #e2e8f0; }
+.rack-esp-tabla td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; color: #1e293b; }
+.rack-esp-tabla small { color: #64748b; }
+.rack-esp-input { width: 70px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; }
+.rack-esp-select { padding: 5px 6px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; }
+.rack-esp-rango { white-space: nowrap; color: #334155; }
+.rack-esp-fila--error td { background: #fef3f2; }
+.rack-esp-error { color: #b42318; font-size: 12px; white-space: normal; }
+@media (max-width: 600px) { .rack-esp-tabla th:nth-child(4), .rack-esp-tabla td:nth-child(4) { display: none; } }
+
+/* Tarjeta «Críticos» del resumen: índigo, no rojo */
+.stat-card .u-color-critico { color: #4f46e5 !important; }
+.stat-card__icon--critico { color: #6366f1; background: rgba(99, 102, 241, .1); }
+.stat-card .stat-card__icon--critico .ic { color: #6366f1; }

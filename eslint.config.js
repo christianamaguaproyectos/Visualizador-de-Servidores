@@ -80,4 +80,10 @@ export default [
     },
     rules: REGLAS_COMUNES,
   },
+
+  // Páginas que arrancan como módulo ES (type="module")
+  {
+    files: ['frontend/public/js/paginas/impacto.js', 'frontend/public/js/paginas/impacto3d.js', 'frontend/public/js/paginas/centroDatos3d.js', 'frontend/public/js/paginas/login.js'],
+    languageOptions: { sourceType: 'module' },
+  },
 ];

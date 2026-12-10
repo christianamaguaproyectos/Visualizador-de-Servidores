@@ -99,6 +99,9 @@ model Server {
 
   rack Rack? @relation(fields: [rackId], references: [id], onDelete: SetNull)
 
+  // Impacto de servicios: papel del servidor en cada servicio
+  serviceComponents ServiceComponent[]
+
   @@unique([type, identityKey])
   @@index([rackId], map: "servers_rack_idx")
   @@index([type], map: "servers_type_idx")
@@ -137,6 +140,91 @@ model ClusterHost {
   @@map("cluster_hosts")
   @@schema("inventory")
 }
+
+// Impacto de servicios (scripts/sql/08-schema.impacto.sql). Los CHECK (nivel de
+// impacto, servidor que no se requiere a sí mismo) viven solo en el SQL.
+
+/// Servicio de negocio (p. ej. JD Edwards)
+model Service {
+  id          BigInt   @id @default(autoincrement())
+  name        String   @unique @db.VarChar(120)
+  description String?
+  createdBy   String?  @map("created_by") @db.VarChar(120)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  components ServiceComponent[]
+
+  @@map("services")
+  @@schema("inventory")
+}
+
+/// Papel de un servidor en un servicio y qué le pasa al servicio si ese servidor cae
+model ServiceComponent {
+  id           BigInt   @id @default(autoincrement())
+  serviceId    BigInt   @map("service_id")
+  serverId     BigInt   @map("server_id")
+  role         String?  @db.VarChar(200)
+  impact       String   @default("SIN_DEFINIR") @db.VarChar(20)
+  impactDetail String?  @map("impact_detail")
+  createdBy    String?  @map("created_by") @db.VarChar(120)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  server  Server  @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  alsoFails ServiceComponentFall[] @relation("FallSource")
+  fallsWith ServiceComponentFall[] @relation("FallTarget")
+
+  @@unique([serviceId, serverId], map: "uq_service_component")
+  @@index([serverId], map: "idx_service_components_server")
+  @@map("service_components")
+  @@schema("inventory")
+}
+
+/// "Si componentId cae, también cae fallsComponentId" (mismo servicio)
+model ServiceComponentFall {
+  componentId      BigInt @map("component_id")
+  fallsComponentId BigInt @map("falls_component_id")
+
+  component      ServiceComponent @relation("FallSource", fields: [componentId], references: [id], onDelete: Cascade)
+  fallsComponent ServiceComponent @relation("FallTarget", fields: [fallsComponentId], references: [id], onDelete: Cascade)
+
+  @@id([componentId, fallsComponentId])
+  @@index([fallsComponentId], map: "idx_component_falls_target")
+  @@map("service_component_falls")
+  @@schema("inventory")
+}
+
+/// Simulación de caída registrada (para el reporte de caídas en Excel)
+model Simulation {
+  id        BigInt    @id @default(autoincrement())
+  serverId  BigInt    @map("server_id")
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz
+  createdBy String?   @map("created_by") @db.VarChar(120)
+
+  falls SimulationFall[]
+
+  @@index([startedAt], map: "idx_simulations_started")
+  @@map("simulations")
+  @@schema("inventory")
+}
+
+/// Servidor que cae en una simulación y por qué (SIMULADO, HOST, ARRASTRE, SERVICIO)
+model SimulationFall {
+  simulationId BigInt  @map("simulation_id")
+  serverId     BigInt  @map("server_id")
+  reason       String  @db.VarChar(20)
+  causedBy     BigInt? @map("caused_by")
+
+  simulation Simulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+
+  @@id([simulationId, serverId])
+  @@map("simulation_falls")
+  @@schema("inventory")
+}
+
 
 // ─────────────────────────────────────────────
 //  USERS SCHEMA

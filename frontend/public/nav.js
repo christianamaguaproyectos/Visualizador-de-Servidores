@@ -6,6 +6,13 @@
 (function () {
     'use strict';
 
+    // Al salir de la página el navegador cancela las peticiones en curso: no es un error real
+    let paginaSaliendo = false;
+    window.addEventListener('pagehide', () => { paginaSaliendo = true; });
+    window.addEventListener('beforeunload', () => { paginaSaliendo = true; });
+    window.addEventListener('pageshow', () => { paginaSaliendo = false; });
+    const esCancelacionPorSalida = (e) => e?.name === 'AbortError' || (paginaSaliendo && e instanceof TypeError);
+
     const NAV_ITEMS = [
         {
             id: 'home',
@@ -24,6 +31,12 @@
             label: 'Servidores Virtuales',
             href: '/virtuales',
             icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><rect x="5" y="6" width="6" height="3" rx="1"/><rect x="13" y="6" width="6" height="3" rx="1"/><rect x="5" y="11" width="6" height="3" rx="1"/><rect x="13" y="11" width="6" height="3" rx="1"/><path d="M8 18l4 2 4-2"/></svg>'
+        },
+        {
+            id: 'impacto',
+            label: 'Monitoreo de servicios y servidores',
+            href: '/impacto',
+            icon: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>'
         },
         {
             id: 'monitoring',
@@ -58,9 +71,10 @@
         if (path === '/' || path === '/home' || path === '/home.html') return 'home';
         if (path.includes('fisicos') || path === '/index.html') return 'fisicos';
         if (path.includes('virtuales') || path === '/virtual.html') return 'virtuales';
+        if (path.includes('impacto')) return 'impacto';
         if (path.includes('monitoring')) return 'monitoring';
         if (path.includes('users')) return 'users';
-        return 'home';
+        return null;
     }
 
     function buildNav() {
@@ -87,7 +101,7 @@
         <line x1="16" y1="7" x2="20" y2="7"/>
         <line x1="16" y1="11" x2="20" y2="11"/>
       </svg>
-      <span class="global-nav__brand-text">Centro de Datos</span>
+      <span class="global-nav__brand-meta"><span class="global-nav__brand-text">Centro de Datos</span><span class="global-nav__brand-sub">Infraestructura</span></span>
     `;
 
         nav.appendChild(brand);
@@ -95,12 +109,16 @@
         // Nav links
         const linksContainer = document.createElement('div');
         linksContainer.className = 'global-nav__links';
+        const seccion = document.createElement('span');
+        seccion.className = 'global-nav__seccion';
+        seccion.textContent = 'Navegación';
+        linksContainer.appendChild(seccion);
 
         NAV_ITEMS.forEach(item => {
             const link = document.createElement('a');
             link.href = item.href;
             link.className = 'global-nav__link';
-            if (item.id === activePage) link.classList.add('active');
+            if (item.id === activePage) { link.classList.add('active'); link.setAttribute('aria-current', 'page'); }
             if (item.adminOnly) {
                 link.classList.add('admin-only');
                 link.style.display = 'none'; // Hidden by default, shown for admins
@@ -234,6 +252,7 @@
                 }
             }
         } catch (e) {
+            if (esCancelacionPorSalida(e)) return;
             console.error('Error loading nav user info:', e);
         }
     }

@@ -4,17 +4,25 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Gestión de Usuarios - Diagrama Servidores</title>
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="/nav-styles.css">
-  <link rel="icon" type="image/jpeg" href="/favicon.jpg">
-  <link rel="stylesheet" href="/css/users.css">
+  <title>Gestión de Identidades y Accesos (IAM) - Centro de Datos</title>
+  <link rel="stylesheet" href="/fonts/fonts.css" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/css/users.css" />
   <link rel="stylesheet" href="/css/estilos-sin-inline.css" />
+  <link rel="stylesheet" href="/css/ui-system.css" />
+  <link rel="stylesheet" href="/nav-styles.css" />
+  <link rel="stylesheet" href="/css/toast.css" data-toast-css />
+  <link rel="stylesheet" href="/css/iconos.css" />
+  <link rel="stylesheet" href="/css/fondo-suave.css" />
+  <link rel="icon" type="image/jpeg" href="/favicon.jpg">
 </head>
 
-<body>
+<body class="ui-plataforma">
   <header>
-    <h1>👥 Gestión de Usuarios</h1>
+    <div>
+      <h1>Usuarios</h1>
+      <p class="usuarios-cabecera-sub">Cuentas de acceso, roles y permisos de la plataforma</p>
+    </div>
     <div class="meta">
     </div>
   </header>
@@ -25,7 +33,7 @@
         <h2 class="u-m-0">Usuarios del Sistema</h2>
         <p class="usuarios-subtitulo">Gestiona los usuarios y sus permisos</p>
       </div>
-      <button id="btnAddUser">➕ Agregar Usuario</button>
+      <button id="btnAddUser"><span class="ic ic-usuario-mas" aria-hidden="true"></span>Agregar Usuario</button>
     </div>
 
     <div class="users-table">
@@ -85,7 +93,7 @@
         <div class="form-group" id="passwordGroup">
           <label for="password">Contraseña (opcional)</label>
           <input type="password" id="password" minlength="8" placeholder="Dejar vacío para enviar invitación por email">
-          <small id="passwordHint" class="u-oculto usuarios-pista">💡 Si dejas este campo vacío, se enviará un email de invitación al usuario para que establezca su propia contraseña.</small>
+          <small id="passwordHint" class="u-oculto usuarios-pista"><span class="ic ic-info" aria-hidden="true"></span>Si dejas este campo vacío, se enviará un email de invitación al usuario para que establezca su propia contraseña.</small>
         </div>
 
         <div class="modal-actions">
@@ -123,6 +131,7 @@
 
   <!-- Debe ir primero: agrega el token CSRF a las peticiones que modifican datos -->
   <script src="/js/csrf.js"></script>
+  <script src="/js/dominios/ui-system/modales.js"></script>
   <script src="/toast.js"></script>
   <script src="/nav.js"></script>
   <script src="auth.js"></script>

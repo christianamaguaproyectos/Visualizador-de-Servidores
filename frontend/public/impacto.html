@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitoreo de servicios y servidores - Centro de Datos</title>
+  <link rel="icon" type="image/jpeg" href="/favicon.jpg">
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/impacto.css">
+  <link rel="stylesheet" href="/css/estilos-sin-inline.css">
+  <link rel="stylesheet" href="/css/ui-system.css">
+  <link rel="stylesheet" href="/nav-styles.css">
+  <link rel="stylesheet" href="/css/toast.css" data-toast-css>
+</head>
+
+<body class="ui-plataforma imp-body">
+  <header class="imp-cabecera">
+    <div>
+      <h1>Monitoreo de servicios y servidores</h1>
+      <p class="imp-cabecera__sub">Centro de datos, función de cada servidor, simulación de caídas y reporte de caídas reales</p>
+    </div>
+    <div class="imp-cabecera__lado">
+      <p class="imp-cabecera__hora" aria-live="polite"><span class="imp-vivo" aria-hidden="true"></span><span id="imp-hora"></span></p>
+      <div class="imp-cabecera__acciones">
+        <button type="button" class="btn btn-secondary imp-btn-sm" id="imp-btn-reporte">Reporte de caídas (Excel)</button>
+        <button type="button" class="btn btn-primary imp-btn-sm imp-solo-admin" id="imp-btn-nuevo-servidor" hidden>+ Nuevo servidor</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Semaforización: significado de los colores de las tarjetas -->
+  <section class="imp-semaforo" aria-labelledby="imp-semaforo-titulo">
+    <h2 class="imp-semaforo__titulo" id="imp-semaforo-titulo">Semaforización</h2>
+    <ul class="imp-semaforo__lista">
+      <li class="imp-semaforo__item imp-semaforo__item--verde">
+        <span class="imp-semaforo__luz" aria-hidden="true"></span>
+        <span><strong>Operativo</strong><small>Servidor en funcionamiento, sin afectación</small></span>
+      </li>
+      <li class="imp-semaforo__item imp-semaforo__item--amarillo">
+        <span class="imp-semaforo__luz" aria-hidden="true"></span>
+        <span><strong>Operación degradada</strong><small>Servidor en funcionamiento con limitaciones</small></span>
+      </li>
+      <li class="imp-semaforo__item imp-semaforo__item--rojo">
+        <span class="imp-semaforo__luz" aria-hidden="true"></span>
+        <span><strong>Fuera de servicio</strong><small>Servidor sin disponibilidad</small></span>
+      </li>
+      <li class="imp-semaforo__item imp-semaforo__item--azul">
+        <span class="imp-semaforo__luz" aria-hidden="true"></span>
+        <span><strong>Caída simulada</strong><small>Servidor elegido para la prueba de impacto</small></span>
+      </li>
+    </ul>
+  </section>
+
+  <main class="imp-pagina imp-pagina--una">
+    <!-- Detalle del servicio -->
+    <section class="imp-detalle" id="imp-detalle" aria-live="polite">
+      <p class="imp-vacio">Cargando…</p>
+    </section>
+
+  </main>
+
+
+  <!-- Formulario de servicio -->
+  <dialog class="imp-dialogo" id="imp-dialogo-servicio" aria-labelledby="imp-dialogo-servicio-titulo">
+    <form method="dialog" class="imp-form" id="imp-form-servicio">
+      <h2 id="imp-dialogo-servicio-titulo">Servicio</h2>
+      <label class="imp-etiqueta" for="imp-servicio-nombre">Nombre</label>
+      <input class="imp-input" id="imp-servicio-nombre" name="name" maxlength="120" required>
+      <label class="imp-etiqueta" for="imp-servicio-desc">Descripción (opcional)</label>
+      <textarea class="imp-input" id="imp-servicio-desc" name="description" maxlength="1000" rows="3"></textarea>
+      <fieldset class="imp-caen">
+        <legend class="imp-etiqueta">Servidores del servicio (los que caen con él)</legend>
+        <p class="imp-ayuda">Busca por nombre o IP entre todos los servidores físicos y virtuales, y elige qué le pasa al servicio si cae cada uno.</p>
+        <div class="imp-form__buscar">
+          <input class="imp-input" id="imp-servicio-buscar" placeholder="Buscar servidor físico o virtual…" autocomplete="off" aria-label="Buscar servidor para agregar al servicio">
+          <button type="button" class="btn btn-secondary imp-btn-sm" id="imp-servicio-agregar">Agregar</button>
+        </div>
+        <ul class="imp-elegidos" id="imp-servicio-elegidos" aria-label="Servidores elegidos"></ul>
+      </fieldset>
+      <div class="imp-form__acciones">
+        <button type="button" class="btn btn-secondary" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Formulario de servidor del servicio -->
+  <dialog class="imp-dialogo" id="imp-dialogo-componente" aria-labelledby="imp-dialogo-componente-titulo">
+    <form method="dialog" class="imp-form" id="imp-form-componente">
+      <h2 id="imp-dialogo-componente-titulo">Servidor del servicio</h2>
+      <label class="imp-etiqueta" for="imp-comp-servidor">Servidor</label>
+      <input class="imp-input" id="imp-comp-servidor" placeholder="Nombre o IP…" autocomplete="off" required>
+      <p class="imp-ayuda" id="imp-comp-crear-ayuda">¿No está en la lista? <button type="button" class="imp-enlace" id="imp-comp-crear">Crear servidor nuevo</button></p>
+      <label class="imp-etiqueta" for="imp-comp-rol">Función en el servicio</label>
+      <input class="imp-input" id="imp-comp-rol" maxlength="200" placeholder="Ej.: Servidor de seguridad (autenticación)">
+      <label class="imp-etiqueta" for="imp-comp-impacto">Si este servidor cae, el servicio…</label>
+      <select class="imp-input" id="imp-comp-impacto">
+        <option value="TOTAL">Deja de funcionar (cae todo el servicio)</option>
+        <option value="NINGUNO">Sigue funcionando</option>
+        <option value="SIN_DEFINIR" selected>Por definir</option>
+        <option value="PARCIAL" id="imp-comp-impacto-parcial" hidden disabled>Funciona parcial (valor anterior)</option>
+      </select>
+      <label class="imp-etiqueta" for="imp-comp-detalle">Qué deja de funcionar</label>
+      <textarea class="imp-input" id="imp-comp-detalle" maxlength="2000" rows="2"></textarea>
+      <fieldset class="imp-caen">
+        <legend class="imp-etiqueta">Si este servidor cae, también se caen</legend>
+        <p class="imp-ayuda" id="imp-comp-caen-ayuda"></p>
+        <div class="imp-form__buscar">
+          <input class="imp-input" id="imp-comp-caen-buscar" placeholder="Buscar servidor físico o virtual…" autocomplete="off" aria-label="Buscar servidor que también se cae">
+        </div>
+        <ul class="imp-elegidos" id="imp-comp-caen" aria-label="Servidores que también se caen"></ul>
+      </fieldset>
+      <div class="imp-form__acciones">
+        <button type="button" class="btn btn-secondary" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Nuevo servidor del inventario (físico o virtual) -->
+  <dialog class="imp-dialogo" id="imp-dialogo-servidor" aria-labelledby="imp-dialogo-servidor-titulo">
+    <form method="dialog" class="imp-form" id="imp-form-servidor">
+      <h2 id="imp-dialogo-servidor-titulo">Nuevo servidor</h2>
+      <p class="imp-ayuda">Se registra en el inventario (Servidores Físicos o Virtuales) y aparece en el centro de datos.</p>
+      <label class="imp-etiqueta" for="imp-srv-tipo">Tipo</label>
+      <select class="imp-input" id="imp-srv-tipo">
+        <option value="fisicos">Servidor físico (en un rack)</option>
+        <option value="virtuales">Máquina virtual (en un host)</option>
+      </select>
+      <label class="imp-etiqueta" for="imp-srv-nombre">Nombre</label>
+      <input class="imp-input" id="imp-srv-nombre" maxlength="120" required placeholder="Ej.: SRVAPP10">
+      <div class="imp-form__fila">
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-ip">IP</label>
+          <input class="imp-input" id="imp-srv-ip" maxlength="120" placeholder="192.168.0.10">
+        </div>
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-hostname">Hostname</label>
+          <input class="imp-input" id="imp-srv-hostname" maxlength="120">
+        </div>
+      </div>
+      <label class="imp-etiqueta" for="imp-srv-ubicacion" id="imp-srv-ubicacion-etq">Rack</label>
+      <select class="imp-input" id="imp-srv-ubicacion" required></select>
+      <div class="imp-form__fila" id="imp-srv-espacios">
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-espacio">Empieza en el espacio</label>
+          <input class="imp-input" id="imp-srv-espacio" type="number" min="1" max="42" placeholder="Libre">
+        </div>
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-unidades">Ocupa (espacios)</label>
+          <input class="imp-input" id="imp-srv-unidades" type="number" min="1" max="12" value="2">
+        </div>
+      </div>
+      <p class="imp-ayuda" id="imp-srv-espacio-ayuda"></p>
+      <div class="imp-form__fila">
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-marca">Marca</label>
+          <input class="imp-input" id="imp-srv-marca" maxlength="120">
+        </div>
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-modelo">Modelo</label>
+          <input class="imp-input" id="imp-srv-modelo" maxlength="120">
+        </div>
+      </div>
+      <div class="imp-form__fila">
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-so">Sistema operativo</label>
+          <input class="imp-input" id="imp-srv-so" maxlength="120">
+        </div>
+        <div>
+          <label class="imp-etiqueta" for="imp-srv-estado">Criticidad</label>
+          <select class="imp-input" id="imp-srv-estado">
+            <option value="NO_CRITICO">No crítico</option>
+            <option value="CRITICO">Crítico</option>
+            <option value="MANTENIMIENTO">Mantenimiento</option>
+          </select>
+        </div>
+      </div>
+      <label class="imp-etiqueta" for="imp-srv-software">A qué se dedica (software / aplicación)</label>
+      <input class="imp-input" id="imp-srv-software" maxlength="200">
+      <div class="imp-form__acciones">
+        <button type="button" class="btn btn-secondary" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-primary">Crear servidor</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Reporte de caídas en Excel -->
+  <dialog class="imp-dialogo" id="imp-dialogo-reporte" aria-labelledby="imp-dialogo-reporte-titulo">
+    <form method="dialog" class="imp-form" id="imp-form-reporte">
+      <h2 id="imp-dialogo-reporte-titulo">Reporte de caídas (Excel)</h2>
+      <p class="imp-ayuda">Caídas reales registradas por Monitoreo y caídas simuladas en esta página (columna «Origen»): fecha, hora, servidor, a qué se dedica, si es físico o virtual, servicio afectado y modelo.</p>
+      <div class="imp-form__fila">
+        <div>
+          <label class="imp-etiqueta" for="imp-rep-desde">Desde</label>
+          <input class="imp-input" id="imp-rep-desde" type="date" required>
+        </div>
+        <div>
+          <label class="imp-etiqueta" for="imp-rep-hasta">Hasta</label>
+          <input class="imp-input" id="imp-rep-hasta" type="date" required>
+        </div>
+      </div>
+      <label class="imp-etiqueta" for="imp-rep-origen">Origen</label>
+      <select class="imp-input" id="imp-rep-origen">
+        <option value="todos">Caídas reales y simulaciones</option>
+        <option value="real">Solo caídas reales (Monitoreo)</option>
+        <option value="simulacion">Solo simulaciones</option>
+      </select>
+      <label class="imp-etiqueta" for="imp-rep-tipo">Servidores</label>
+      <select class="imp-input" id="imp-rep-tipo">
+        <option value="todos">Físicos y virtuales</option>
+        <option value="fisicos">Solo físicos</option>
+        <option value="virtuales">Solo virtuales</option>
+      </select>
+      <div class="imp-form__acciones">
+        <button type="button" class="btn btn-secondary" data-cerrar>Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="imp-rep-descargar">Descargar Excel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/js/csrf.js"></script>
+  <script src="/toast.js"></script>
+  <script src="/nav.js"></script>
+  <script src="/auth.js"></script>
+  <script type="module" src="/js/paginas/impacto.js"></script>
+</body>
+
+</html>

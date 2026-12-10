@@ -25,6 +25,8 @@ import metaController from './src/controllers/metaController.js';
 import authController from './src/controllers/authController.js';
 import userController from './src/controllers/userController.js';
 import clusterRoutes from './src/routes/clusterRoutes.js';
+import impactoRouter from './src/routes/impactoRoutes.js';
+import vendorThreeRoutes from './src/routes/vendorThreeRoutes.js';
 
 // Middleware
 import { requireAuth, requireAdmin, requireSuperAdmin, injectUser } from './src/middleware/authMiddleware.js';
@@ -51,6 +53,20 @@ class Application {
     this.authRateLimiter = createRateLimiter({
       windowMs: 15 * 60 * 1000,
       maxRequests: 10,
+      message: 'Demasiados intentos de autenticacion. Espere 15 minutos e intente nuevamente.'
+    });
+    // Inicio de sesión: 10 intentos por usuario y por IP. Si varias personas entran desde la misma IP
+    // (oficina detrás de un NAT o un proxy), cada una tiene su propio cupo y no se bloquean entre sí;
+    // quien prueba contraseñas de una cuenta sigue frenado. Un tope por IP frena a quien prueba muchas cuentas.
+    this.loginPorUsuarioRateLimiter = createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxRequests: 10,
+      keyGenerator: (req) => `${req.ip}|${String(req.body?.username || '').trim().toLowerCase().slice(0, 100)}`,
+      message: 'Demasiados intentos de autenticacion. Espere 15 minutos e intente nuevamente.'
+    });
+    this.loginPorIpRateLimiter = createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxRequests: 100,
       message: 'Demasiados intentos de autenticacion. Espere 15 minutos e intente nuevamente.'
     });
   }
@@ -145,7 +161,7 @@ class Application {
     });
 
     // API de autenticación
-    this.app.post('/api/auth/login', this.authRateLimiter, (req, res, next) => authController.login(req, res, next));
+    this.app.post('/api/auth/login', this.loginPorIpRateLimiter, this.loginPorUsuarioRateLimiter, (req, res, next) => authController.login(req, res, next));
     this.app.post('/api/auth/forgot-password', this.authRateLimiter, (req, res, next) => authController.forgotPassword(req, res, next));
     this.app.post('/api/auth/reset-password', this.authRateLimiter, (req, res, next) => authController.resetPassword(req, res, next));
     this.app.post('/api/auth/logout', (req, res, next) => authController.logout(req, res, next));
@@ -157,6 +173,10 @@ class Application {
     // Lógica de login (antes inline), fuentes auto-alojadas e icono: necesarios ANTES de iniciar sesión
     this.app.use('/js/paginas/login.js', express.static(path.join(__dirname, '..', 'frontend', 'public', 'js', 'paginas', 'login.js')));
     this.app.use('/fonts', express.static(path.join(__dirname, '..', 'frontend', 'public', 'fonts')));
+    // Sistema visual común (tokens, componentes y comportamiento de ventanas): también lo usa el login
+    for (const publico of ['css/tokens.css', 'css/ui-system.css', 'js/dominios/ui-system/modales.js', 'js/dominios/ui-system/modalTexto.js']) {
+      this.app.use('/' + publico, express.static(path.join(__dirname, '..', 'frontend', 'public', ...publico.split('/'))));
+    }
     this.app.use('/css/estilos-sin-inline.css', express.static(path.join(__dirname, '..', 'frontend', 'public', 'css', 'estilos-sin-inline.css')));
     this.app.use('/favicon.jpg', express.static(path.join(__dirname, '..', 'frontend', 'public', 'favicon.jpg')));
     
@@ -182,6 +202,14 @@ class Application {
     this.app.get('/virtuales', (req, res) => {
       res.sendFile(path.join(__dirname, '..', 'frontend', 'public', 'virtual.html'));
     });
+
+    // Impacto de servicios: qué le pasa a cada servicio si cae uno de sus servidores
+    this.app.get('/impacto', (req, res) => {
+      res.sendFile(path.join(__dirname, '..', 'frontend', 'public', 'impacto.html'));
+    });
+
+    // three.js auto-alojado para la vista 3D de Impacto (lista cerrada de módulos; ver vendorThreeRoutes.js)
+    this.app.use('/vendor/three', vendorThreeRoutes);
 
     this.app.get('/users', requireSuperAdmin, (req, res) => {
       res.sendFile(path.join(__dirname, '..', 'frontend', 'public', 'users.html'));
@@ -220,6 +248,9 @@ class Application {
     // Se espera (await) la carga para que quede registrada ANTES del errorHandler
     const { default: exportRoutes } = await import('./src/routes/exportRoutes.js');
     this.app.use('/api/export', exportRoutes);
+
+    // API de Impacto de servicios (lectura y simulación: autenticado; escritura: admin dentro del router)
+    this.app.use('/api/impacto', impactoRouter);
 
     // ========================================
     // RUTAS DE ADMINISTRADOR (Solo admin)

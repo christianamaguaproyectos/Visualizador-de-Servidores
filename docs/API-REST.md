@@ -11,9 +11,11 @@
 1. [Autenticación](#autenticación)
 2. [API de Servidores](#api-de-servidores)
 3. [API de Racks](#api-de-racks)
-4. [Eventos en Tiempo Real (SSE)](#eventos-en-tiempo-real-sse)
-5. [Ejemplos de Uso](#ejemplos-de-uso)
-6. [Códigos de Error](#códigos-de-error)
+4. [Impacto de servicios](#️-impacto-de-servicios)
+5. [Telemetría de Monitoreo](#-telemetría-de-monitoreo)
+6. [Eventos en Tiempo Real (SSE)](#eventos-en-tiempo-real-sse)
+7. [Ejemplos de Uso](#ejemplos-de-uso)
+8. [Códigos de Error](#códigos-de-error)
 
 ---
 
@@ -363,6 +365,194 @@ DELETE /api/racks/15?force=true
 
 ---
 
+## ⚠️ Impacto de servicios
+
+Qué le pasa a cada servicio (por ejemplo, JD Edwards) si cae uno de sus servidores. Lectura y simulación: cualquier usuario autenticado. Escritura: administradores (con el token CSRF de la sesión).
+
+**Cómo se calcula una caída:**
+1. Caen los servidores indicados (simulación) o los que Monitoreo tiene en `DOWN`/`DEGRADED` con el host habilitado (estado actual).
+2. Cae también cada **VM** cuyo host físico cae. El host de una VM es el servidor físico cuyo nombre o hostname coincide con el campo Host de la VM, comparando solo letras y números.
+3. Dentro de cada servicio, un servidor caído arrastra a los que tiene en `alsoFails` («si cae, también se caen»), en cadena.
+4. Cada servicio toma el efecto más grave entre sus servidores caídos: `TOTAL` → `NO_FUNCIONA`, `PARCIAL` → `PARCIAL`, `SIN_DEFINIR` → `REVISAR`, `NINGUNO` (o nada caído) → `FUNCIONA`.
+
+### 📖 Panorama
+
+```http
+GET /api/impacto
+```
+
+**Respuesta (200):**
+```json
+{
+  "servers": [ { "id": "12", "type": "virtuales", "name": "APP-01", "ip": "10.0.0.12", "rack": "HOST-A", "application": "ERP", "status": "UP", "monitoring": { "hostId": "4", "status": "UP", "enabled": true, "changedAt": "..." } } ],
+  "services": [ { "id": "1", "name": "ERP", "description": "...", "components": [ { "id": "3", "serverId": "12", "role": "Base de datos", "impact": "TOTAL", "impactDetail": "...", "alsoFails": [] } ] } ],
+  "hosts": { "12": "7" },
+  "actual": { "servicios": [], "servidoresCaidos": [] },
+  "generatedAt": "2026-11-26T15:00:00.000Z"
+}
+```
+`hosts` relaciona cada VM con su host físico (id de la VM → id del host). `actual` tiene el mismo formato que la simulación, con las caídas reales de Monitoreo. `status` es `UNKNOWN` si el servidor no tiene host de monitoreo.
+
+### 📖 Simular una caída
+
+```http
+GET /api/impacto/simular?ids=12,15
+```
+No modifica nada. Hasta 200 ids. **Respuesta (200):**
+```json
+{
+  "simulados": ["12", "15"],
+  "ignorados": [],
+  "servicios": [
+    {
+      "serviceId": "1", "name": "ERP", "estado": "NO_FUNCIONA", "nivel": "TOTAL",
+      "componentesCaidos": [
+        { "id": "3", "serverId": "12", "role": "Base de datos", "impact": "TOTAL",
+          "caida": { "motivo": "CAIDO", "por": null, "nivel": 0 } }
+      ]
+    }
+  ],
+  "servidoresCaidos": [ { "id": "12", "motivo": "CAIDO", "por": null, "nivel": 0 }, { "id": "20", "motivo": "HOST", "por": "12", "nivel": 1 } ]
+}
+```
+`motivo`: `CAIDO` (indicado o caído en Monitoreo), `HOST` (VM cuyo host `por` cayó) o `ARRASTRE` (dentro de `componentesCaidos`: cae porque el servidor `por` lo tiene en `alsoFails`). Sin `ids` o con un id no numérico: 400.
+
+### 📖 Estado de monitoreo de cada servidor
+
+```http
+GET /api/impacto/servidores
+```
+Devuelve `{ "servers": [...] }` con el mismo formato que `servers` del panorama. Lo usan Servidores Físicos y Virtuales para los LED de estado.
+
+### 📊 Reporte de caídas (Excel)
+
+```http
+GET /api/impacto/reporte-caidas?desde=2026-11-01&hasta=2026-11-30&tipo=todos&origen=todos
+```
+Descarga un `.xlsx` con las caídas reales de Monitoreo (`monitoring.incidents`) y las simulaciones registradas (`inventory.simulations`) del periodo, cruzadas con el inventario y con los servicios; siempre con las columnas técnicas. Cualquier usuario con sesión.
+- `desde` / `hasta`: `AAAA-MM-DD` (días completos en hora de Ecuador; por defecto el día de hoy; máximo 366).
+- `tipo`: `todos` (por defecto), `fisicos` o `virtuales`.
+- `origen`: `todos` (por defecto), `real` o `simulacion`.
+- Errores: fecha inválida, periodo invertido o mayor a 366 días, `tipo` u `origen` desconocidos → 400; sin sesión → 401.
+
+### 🧪 Registro de simulaciones
+
+```http
+POST /api/impacto/simulaciones          { "serverId": "12" }  → 201 { "simulation": { "id": "5", "caidos": 22 } }
+PUT  /api/impacto/simulaciones/:id/fin                         → 204
+```
+Cualquier usuario con sesión (más CSRF). Registra la simulación de la caída de un servidor y cada servidor que cae con ella (`SIMULADO`, `HOST`, `ARRASTRE`, `SERVICIO`); `fin` guarda la hora en que se quitó. Servidor inexistente → 404; sin `serverId` → 400.
+
+### ➕ Servicios (Solo Admin)
+
+```http
+POST   /api/impacto/servicios        { "name": "JD Edwards", "description": "ERP" }  → 201 { "service": {...} }
+PUT    /api/impacto/servicios/:id    { "name"?, "description"? }                       → 200 { "service": {...} }
+DELETE /api/impacto/servicios/:id                                                     → 204
+```
+`name` es obligatorio, único (409 si se repite) y de hasta 120 caracteres; `description` hasta 1000. Eliminar un servicio elimina sus componentes; los servidores del inventario no se tocan.
+
+### ➕ Servidores de un servicio (Solo Admin)
+
+```http
+POST /api/impacto/servicios/:id/componentes
+{
+  "serverId": "12",
+  "role": "Base de datos",
+  "impact": "TOTAL",
+  "impactDetail": "Sin la base de datos ningún módulo funciona",
+  "alsoFails": ["5", "6"]
+}
+→ 201 { "component": {...} }
+
+PUT    /api/impacto/componentes/:id   (solo los campos enviados; serverId no se puede cambiar) → 200 { "component": {...} }
+DELETE /api/impacto/componentes/:id                                                         → 204
+```
+`impact`: `TOTAL`, `PARCIAL`, `NINGUNO` o `SIN_DEFINIR` (por defecto). `role` hasta 200 caracteres e `impactDetail` hasta 2000. `alsoFails`: ids de otros componentes **del mismo servicio** que también caen si cae este (lista; enviarla reemplaza la anterior). Un id de otro servicio o el propio componente: 400. El mismo servidor dos veces en un servicio: 409. Servidor o servicio inexistente: 404.
+
+### Página
+
+`GET /impacto` sirve la página (requiere sesión). Usa `/css/impacto.css` y `/js/paginas/impacto.js`.
+
+---
+
+## 📈 Telemetría de Monitoreo
+
+Rutas de **solo lectura** para la vista en tiempo real de `/monitoring.html`. Requieren sesión (cualquier rol) y solo existen con el monitoreo habilitado (`MONITORING_ENABLED=1`). Las respuestas llevan `Cache-Control: no-store`. Cada punto de una serie es `[epoch_ms, latencia_ms | null, estado]`, en orden cronológico; `estado` es `ok`, `fail`, `timeout` o `degraded` y la latencia es `null` cuando no hubo respuesta.
+
+### 📖 Estado de todos los hosts con su mini-serie
+
+```http
+GET /api/monitoring/telemetry/overview?points=24
+```
+
+| Parámetro | Tipo | Por defecto | Límites |
+|---|---|---|---|
+| `points` | entero | 24 | 5 – 60 (últimas ejecuciones de cada host dentro de las últimas 6 h) |
+
+**Respuesta (200):**
+```json
+{
+  "generatedAt": "2026-11-24T13:40:00.000Z",
+  "points": 24,
+  "hosts": [
+    {
+      "id": "12", "name": "srv-app-01", "ip": "10.0.0.11", "type": "fisico", "rack": "RACK-A1",
+      "critical": true, "estado_actual": "UP", "estado_changed_at": "2026-11-24T13:02:11.000Z",
+      "open_incidents": 0, "active_checks": 1,
+      "serie": [[1795959540000, 12, "ok"], [1795959555000, null, "fail"]]
+    }
+  ]
+}
+```
+
+Incluye los hosts habilitados (máximo 1000), ordenados por rack y nombre. `open_incidents` cuenta los incidentes abiertos o reconocidos. Para las máquinas virtuales, `rack` es su host o clúster.
+
+### 📖 Serie por check y línea de tiempo de incidentes de un host
+
+```http
+GET /api/monitoring/telemetry/hosts/:id/series?minutes=60&limit=120
+```
+
+| Parámetro | Tipo | Por defecto | Límites |
+|---|---|---|---|
+| `id` | entero positivo | — | id del host |
+| `minutes` | entero | 60 | 5 – 1440 (ventana de tiempo) |
+| `limit` | entero | 120 | 10 – 300 (puntos por check, los más recientes) |
+
+**Respuesta (200):**
+```json
+{
+  "generatedAt": "2026-11-24T13:40:00.000Z",
+  "minutes": 60,
+  "limit": 120,
+  "host": { "id": "12", "name": "srv-app-01", "ip": "10.0.0.11", "type": "fisico", "rack": "RACK-A1", "critical": true, "enabled": true, "estado_actual": "UP", "estado_changed_at": "2026-11-24T13:02:11.000Z" },
+  "checks": [
+    { "id": "31", "kind": "tcp", "label": "TCP 443", "enabled": true, "frequency_sec": 60, "points": [[1795959540000, 12, "ok"]] }
+  ],
+  "incidents": [
+    { "id": "7", "state": "ack", "severity": "critical", "summary": "Sin respuesta en el puerto 443", "opened_at": "...", "last_event_at": "...", "closed_at": null, "ack_at": "..." }
+  ]
+}
+```
+
+`label` describe el destino del check (`ICMP`, `TCP <puerto>`, `HTTP <ruta>`) sin exponer su configuración completa. Se devuelven hasta 20 checks y los 20 incidentes más recientes.
+
+**Errores:** `400` si `id`, `minutes`, `limit` o `points` no son enteros dentro de sus límites; `401` sin sesión; `404` si el host no existe.
+
+### Ventana de mantenimiento de un host (Solo Admin)
+
+```http
+POST /api/monitoring/hosts/:id/maintenance
+Content-Type: application/json
+
+{ "duration_hours": 2, "comment": "Cambio de disco" }
+```
+
+`duration_hours` debe ser un número mayor que 0 y como máximo 168; `comment` es opcional (hasta 500 caracteres). `DELETE /api/monitoring/hosts/:id/maintenance` termina la ventana y el estado del host se vuelve a evaluar.
+
+---
+
 ## 📡 Eventos en Tiempo Real (SSE)
 
 ### Conectar a SSE
@@ -574,19 +764,31 @@ updateServersBySubnet('192.168.1.');
 
 ---
 
+### Errores del Cuerpo de la Petición (todas las rutas `/api`)
+
+| Código | `code` | Mensaje | Descripción |
+|--------|--------|---------|-------------|
+| 400 | `VALIDATION_ERROR` | El cuerpo de la petición no es un JSON válido | El cuerpo enviado con `Content-Type: application/json` no se puede interpretar |
+| 413 | `PAYLOAD_TOO_LARGE` | El cuerpo de la petición supera el tamaño máximo permitido | Cuerpo JSON de más de 256 KB |
+
+---
+
 ### Errores de Servidor
 
 | Código | Mensaje | Descripción |
 |--------|---------|-------------|
 | 500 | Error interno del servidor | Error en base de datos o lógica |
 
-**Formato de error:**
+**Formato de error** (respuestas generadas por el manejador central de errores):
 ```json
 {
   "error": "Descripción del error",
-  "details": "Mensaje técnico detallado"
+  "code": "VALIDATION_ERROR",
+  "requestId": "…"
 }
 ```
+
+`code` puede ser `VALIDATION_ERROR` (400), `NOT_FOUND` (404), `CONFLICT` (409), `PAYLOAD_TOO_LARGE` (413) o `INTERNAL_ERROR` (500), entre otros. Los mensajes no incluyen detalles internos de la base de datos. `requestId` puede ser `null`.
 
 ---
 
@@ -602,6 +804,9 @@ updateServersBySubnet('192.168.1.');
 - `GET /api/racks`
 - `GET /api/servers`
 - `GET /api/racks/:id`
+- `GET /api/impacto`
+- `GET /api/impacto/simular`
+- `GET /api/impacto/servidores`
 - `GET /events`
 
 ### Rutas de Administrador (Solo Admin)
@@ -612,6 +817,8 @@ updateServersBySubnet('192.168.1.');
 - `POST /api/racks` (Crear rack)
 - `PUT /api/racks/:id` (Actualizar rack)
 - `DELETE /api/racks/:id` (Eliminar rack)
+- `POST /api/impacto/servicios`, `PUT|DELETE /api/impacto/servicios/:id` (Servicios)
+- `POST /api/impacto/servicios/:id/componentes`, `PUT|DELETE /api/impacto/componentes/:id` (Servidores de un servicio)
 
 ---
 
@@ -666,6 +873,23 @@ updateServersBySubnet('192.168.1.');
   raw_name: string,    // Nombre original
   created_at: string,  // Fecha de creación
   updated_at: string   // Fecha de actualización
+}
+```
+
+### Objeto Componente de servicio
+
+```typescript
+{
+  id: string,
+  serviceId: string,               // Servicio al que pertenece
+  serverId: string,                // Servidor del inventario
+  role: string | null,             // Función en el servicio (máx. 200)
+  impact: string,                  // TOTAL | PARCIAL | NINGUNO | SIN_DEFINIR
+  impactDetail: string | null,     // Qué deja de funcionar (máx. 2000)
+  alsoFails: string[],             // Componentes del mismo servicio que también caen si cae este
+  createdBy: string | null,
+  createdAt: string,
+  updatedAt: string
 }
 ```
 
@@ -767,6 +991,6 @@ async function apiCall(url, options) {
 
 ---
 
-**Última actualización:** 21 de noviembre de 2025  
+**Última actualización:** 26 de noviembre de 2026 (API de Impacto de servicios)
 **Versión API:** 1.0.0  
 **Mantenedor:** Equipo TI - Grupo Danec

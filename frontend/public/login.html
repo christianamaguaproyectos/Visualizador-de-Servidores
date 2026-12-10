@@ -9,12 +9,14 @@
   <meta name="referrer" content="no-referrer">
   <title>Inicio de Sesión - Diagrama de Servidores</title>
   <link rel="stylesheet" href="/fonts/fonts.css" />
-  <link rel="stylesheet" href="login-styles.css">
-  <link rel="icon" type="image/jpeg" href="/favicon.jpg">
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/login-styles.css" />
   <link rel="stylesheet" href="/css/estilos-sin-inline.css" />
+  <link rel="stylesheet" href="/css/ui-system.css" />
+  <link rel="icon" type="image/jpeg" href="/favicon.jpg">
 </head>
 
-<body>
+<body class="ui-plataforma">
   <div class="light-flow" aria-hidden="true"></div>
   <div class="light-orb orb-1" aria-hidden="true"></div>
   <div class="light-orb orb-2" aria-hidden="true"></div>
@@ -53,7 +55,7 @@
 
             <div class="brand-copy">
               <h1>Diagrama de Servidores</h1>
-              <p class="subtitle">Grupo Danec - Sistema de Gestión</p>
+              <p class="subtitle">Centro de Datos · Sistema de gestión</p>
             </div>
           </div>
         </div>
@@ -114,7 +116,7 @@
         </form>
 
         <div class="login-footer">
-          <p>&copy; 2020 Grupo Danec. Todos los derechos reservados.</p>
+          <p>Acceso solo para personal autorizado.</p>
           <p class="help-text">¿Problemas para iniciar sesión? Contacta al administrador del sistema.</p>
         </div>
       </div>
@@ -142,7 +144,8 @@
     </form>
   </dialog>
 
-  <script src="/js/paginas/login.js"></script>
+  <script src="/js/dominios/ui-system/modales.js"></script>
+  <script src="/js/paginas/login.js" type="module"></script>
 </body>
 
 </html>

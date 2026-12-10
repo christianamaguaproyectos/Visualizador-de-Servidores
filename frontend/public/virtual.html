@@ -6,40 +6,49 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Dashboard de Servidores Virtuales</title>
   <link rel="stylesheet" href="/fonts/fonts.css" />
-  <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="/nav-styles.css" />
-  <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
+  <link rel="stylesheet" href="/css/tokens.css" />
+  <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/css/estilos-sin-inline.css" />
+  <link rel="stylesheet" href="/css/ui-system.css" />
+  <link rel="stylesheet" href="/nav-styles.css" />
+  <link rel="stylesheet" href="/css/toast.css" data-toast-css />
+  <link rel="stylesheet" href="/css/indicadores-estado.css" />
+  <link rel="stylesheet" href="/css/virtuales.css" />
+  <link rel="stylesheet" href="/css/iconos.css" />
+  <link rel="stylesheet" href="/css/fondo-suave.css" />
+  <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
 </head>
 
-<body class="virtual-page">
+<body class="virtual-page ui-plataforma">
   <header class="app-header">
     <div class="header-primary">
       <h1>Servidores Virtuales</h1>
+      <p class="header-subtitle">Gestión de VMs y contenedores con inventario y estado operativo consolidado</p>
       <span id="updatedAt" class="header-updated"></span>
     </div>
-    <div class="header-search">
-      <input id="searchVMs" type="search" placeholder="🔍 Buscar VM o host..." />
+    <div class="header-search" hidden>
+      <div class="buscador-vm">
+        <input id="searchVMs" type="search" class="ic-campo-buscar" placeholder="Buscar VM…" autocomplete="off"
+          role="combobox" aria-autocomplete="list" aria-controls="vmSugerencias" aria-expanded="false" aria-label="Buscar servidor virtual en esta vista" />
+        <ul id="vmSugerencias" class="vm-sugerencias" role="listbox" aria-label="Sugerencias" hidden></ul>
+      </div>
       <select id="filterVMStatus"
         class="filtro-campo-virtual">
-        <option value="all">Todos los estados</option>
-        <option value="critico">Críticos 🔴</option>
-        <option value="no_critico">No Críticos 🟢</option>
-        <option value="mantenimiento">En Mantenimiento 🛠️</option>
+        <option value="all">Todos</option>
+        <option value="critico">Críticos</option>
+        <option value="no_critico">No Críticos</option>
+        <option value="mantenimiento">Mantenimiento</option>
       </select>
     </div>
     <div class="header-actions">
       <button id="btnAddServer" class="header-action action-add btn btn-primary" title="Agregar nuevo servidor virtual">
-        <span class="action-label">➕ Agregar VM</span>
+        <span class="action-label"><span class="ic ic-plus" aria-hidden="true"></span>Agregar VM</span>
       </button>
       <button id="btnAddRack" class="header-action action-add btn btn-primary" title="Agregar nuevo host">
-        <span class="action-label">🗄️ Agregar Host</span>
+        <span class="action-label"><span class="ic ic-servidor" aria-hidden="true"></span>Agregar Host</span>
       </button>
       <button id="btnExportExcel" class="header-action btn btn-secondary" title="Exportar máquinas virtuales a Excel">
-        <span class="action-label">📊 Exportar Excel</span>
-      </button>
-      <button id="btnUsers" class="header-action btn btn-secondary u-oculto" title="Gestión de usuarios">
-        <span class="action-label">👥 Usuarios</span>
+        <span class="action-label"><span class="ic ic-excel" aria-hidden="true"></span>Exportar Excel</span>
       </button>
 
       <button id="btnInicio" class="header-action action-reload btn btn-primary" title="Actualizar datos">
@@ -62,15 +71,15 @@
   <div class="modal-overlay u-oculto" id="serverModal">
     <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="serverModalTitle">
       <div class="modal-header">
-        <h3 id="serverModalTitle">💻 Agregar Máquina Virtual</h3>
-        <button class="modal-close" id="serverModalClose">✕ Cerrar</button>
+        <h3 id="serverModalTitle"><span class="ic ic-capas" aria-hidden="true"></span>Agregar Máquina Virtual</h3>
+        <button class="modal-close" id="serverModalClose"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
       </div>
       <div class="modal-body">
         <form id="serverForm">
           <input type="hidden" id="serverId" />
 
           <fieldset>
-            <legend>📋 Información Básica</legend>
+            <legend><span class="ic ic-lista" aria-hidden="true"></span>Información Básica</legend>
 
             <div class="form-grid-2">
               <div class="form-field">
@@ -119,7 +128,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>🛠️ Recursos y Software</legend>
+            <legend><span class="ic ic-capas" aria-hidden="true"></span>Recursos y Software</legend>
 
             <div class="form-grid-2">
               <div class="form-field">
@@ -148,7 +157,7 @@
                 <label for="serverDiscos">Discos</label>
                 <div id="discosContainer"></div>
                 <button type="button" id="btnAddDisco" class="btn btn-secondary u-mt-8">
-                  ➕ Agregar Disco
+                  <span class="ic ic-plus" aria-hidden="true"></span>Agregar Disco
                 </button>
                 <input type="hidden" id="serverDiscos" />
               </div>
@@ -171,7 +180,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>⚙️ Hardware</legend>
+            <legend><span class="ic ic-chip" aria-hidden="true"></span>Hardware</legend>
 
             <div class="form-grid-2">
               <div class="form-field">
@@ -219,7 +228,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>🛡️ Seguridad y Monitoreo</legend>
+            <legend><span class="ic ic-escudo" aria-hidden="true"></span>Seguridad y Monitoreo</legend>
 
             <div class="form-grid-2">
               <div class="form-field">
@@ -319,7 +328,7 @@
           </fieldset>
 
           <fieldset>
-            <legend>🔧 Estado y Fechas</legend>
+            <legend><span class="ic ic-llave" aria-hidden="true"></span>Estado y Fechas</legend>
 
             <div class="form-grid-2">
               <div class="form-field">
@@ -341,9 +350,9 @@
               <div class="form-field">
                 <label for="serverEstado">Estado (Prioridad)</label>
                 <select id="serverEstado">
-                  <option value="CRITICO">🔴 CRÍTICO (VM importante)</option>
-                  <option value="NO_CRITICO" selected>🟢 NO CRÍTICO</option>
-                  <option value="MANTENIMIENTO">🛠️ EN MANTENIMIENTO</option>
+                  <option value="CRITICO">CRÍTICO (VM importante)</option>
+                  <option value="NO_CRITICO" selected>NO CRÍTICO</option>
+                  <option value="MANTENIMIENTO">EN MANTENIMIENTO</option>
                 </select>
               </div>
               <div class="form-field">
@@ -359,7 +368,7 @@
 
           <div>
             <button type="button" id="serverFormCancel">Cancelar</button>
-            <button type="submit">💾 Guardar VM</button>
+            <button type="submit"><span class="ic ic-guardar" aria-hidden="true"></span>Guardar VM</button>
           </div>
         </form>
       </div>
@@ -370,14 +379,14 @@
   <div class="modal-overlay u-oculto" id="rackAddModal">
     <div class="modal-content" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <h3 id="rackModalTitle">🖥️ Agregar Host</h3>
-        <button class="modal-close" id="rackAddModalClose">✕ Cerrar</button>
+        <h3 id="rackModalTitle"><span class="ic ic-servidor" aria-hidden="true"></span>Agregar Host</h3>
+        <button class="modal-close" id="rackAddModalClose"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
       </div>
       <div class="modal-body">
         <form id="rackForm">
           <input type="hidden" id="rackId" />
           <fieldset>
-            <legend>📋 Información del Host</legend>
+            <legend><span class="ic ic-lista" aria-hidden="true"></span>Información del Host</legend>
 
             <div class="form-field">
               <label for="rackName">Nombre del Host *</label>
@@ -387,7 +396,7 @@
 
           <div>
             <button type="button" id="rackFormCancel">Cancelar</button>
-            <button type="submit" id="rackFormSubmit">✅ Crear Host</button>
+            <button type="submit" id="rackFormSubmit"><span class="ic ic-check" aria-hidden="true"></span>Crear Host</button>
           </div>
         </form>
       </div>
@@ -396,12 +405,12 @@
 
   <!-- Debe ir primero: agrega el token CSRF a las peticiones que modifican datos -->
   <script src="/js/csrf.js"></script>
+  <script src="/js/dominios/ui-system/modales.js"></script>
   <script src="/toast.js"></script>
   <script src="/nav.js"></script>
   <script src="/app.js" type="module"></script>
   <script src="/js/modules/serverManager.js" type="module"></script>
   <script src="/js/modules/rackDragDrop.js" type="module"></script>
-  <script src="/js/paginas/botonUsuarios.js"></script>
 </body>
 
 </html>

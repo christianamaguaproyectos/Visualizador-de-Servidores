@@ -1,6 +1,10 @@
 import { inicializarGestorDiscos } from '/js/dominios/hosts/gestorDiscos.js';
 import { construirResumenRacksHtml } from '/js/dominios/hosts/resumenRacks.js';
+import { formatearDiscos } from '/js/dominios/hosts/colocacionRack.js';
+import { construirGabineteHtml, construirAvisoSinUbicarHtml, construirSinRackHtml, construirLeyendaHtml, aplicarEstadosMonitoreo, contarMonitoreo, normalizarCriticidad, claveMonitoreo, rackNumeradoDesdeArriba, CRITICIDADES, ESTADOS_MONITOREO } from '/js/dominios/hosts/gabineteRack.js';
 import { confirmAction } from '/js/dominios/ui-system/modalConfirm.js';
+import { esCancelacionPorSalida } from '/js/dominios/ui-system/salidaPagina.js';
+import { pedirTexto } from '/js/dominios/ui-system/modalTexto.js';
 import { trackUIEvent } from '/js/dominios/ui-system/uxTelemetry.js';
 import { escapeHtml, textoSeguro } from '/js/dominios/ui-system/seguridadHtml.js';
 import { apiFetch, apiJson } from '/js/dominios/ui-system/apiFetch.js';
@@ -72,6 +76,8 @@ document.addEventListener('DOMContentLoaded', function () {
       '#btnExportExcel',
       '#btnToggleLabels',
       '#btnCreateView',
+      '#btnCreateVM',
+      '.vm-accion',
       '#btnAddHost',
       '#btnEditCluster',
       '#btnDeleteCluster',
@@ -82,6 +88,7 @@ document.addEventListener('DOMContentLoaded', function () {
       '.server-btn-edit',
       '.server-btn-delete',
       '.btn-edit-host',
+      '.btn-delete-host',
       '.view-edit-btn',
       '.view-delete-btn'
     ];
@@ -163,47 +170,15 @@ document.addEventListener('DOMContentLoaded', function () {
   window.populateDiscos = populateDiscos;
   // serverManager.js la usa para refrescar la vista después de guardar o eliminar
   window.recargarDatosServidores = () => fetchData();
+  // rackDragDrop.js recarga la vista con esta función tras mover un servidor
+  window.loadAllData = () => fetchData();
 
 
 
   // Función para formatear discos en la vista de detalles
 
   function formatDiscosDisplay(discosValue) {
-
-    if (!discosValue) return '—';
-
-    try {
-
-      const discos = JSON.parse(discosValue);
-
-      if (Array.isArray(discos) && discos.length > 0) {
-
-        return discos.map(d => {
-
-          const parts = [];
-
-          if (d.slot) parts.push(`Slot ${d.slot}:`);
-
-          if (d.cantidad) parts.push(`${d.cantidad}x`);
-
-          if (d.capacidad) parts.push(d.capacidad);
-
-          if (d.fru) parts.push(`(FRU: ${d.fru})`);
-
-          return parts.join(' ');
-
-        }).join('\n');
-
-      }
-
-    } catch (e) {
-
-      // Si no es JSON, devolver el valor original
-
-    }
-
-    return discosValue;
-
+    return formatearDiscos(discosValue);
   }
 
   window.formatDiscosDisplay = formatDiscosDisplay;
@@ -213,20 +188,59 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
   let DATA = { racks: [], servers: [], meta: {} };
+  // Estado de monitoreo en vivo por servidor (id → UP/DOWN/DEGRADED/MAINTENANCE/UNKNOWN), solo físicos
+  let estadosMonitoreo = new Map();
+  let estadosMonitoreoCargados = false;
+  // Virtuales: estado del servidor físico que hace de host (por nombre)
+  let estadosHostPorNombre = new Map();
+  let consultandoMonitoreo = false;
+
+  async function cargarEstadosMonitoreo() {
+    if (consultandoMonitoreo) return;
+    consultandoMonitoreo = true;
+    try {
+      // Estado de monitoreo de cada servidor del inventario (misma regla de cruce que Impacto de servicios)
+      const r = await apiJson('/api/impacto/servidores');
+      const mapa = new Map();
+      const porNombre = new Map();
+      for (const n of r?.servers || []) {
+        const estado = n.monitoring ? n.status : 'UNKNOWN';
+        mapa.set(String(n.id), estado);
+        if (n.type === 'fisicos' && n.name) porNombre.set(String(n.name).toLowerCase(), estado);
+      }
+      const firmaAnterior = [...estadosMonitoreo].join();
+      estadosMonitoreo = mapa;
+      estadosHostPorNombre = porNombre;
+      if (isVirtuales) {
+        // Virtuales: el resumen consolidado por host/clúster se vuelve a dibujar si algo cambió
+        const primeraCarga = !estadosMonitoreoCargados;
+        estadosMonitoreoCargados = true;
+        if ((primeraCarga || firmaAnterior !== [...mapa].join()) && !location.hash) renderVirtualView();
+        else aplicarEstadosMonitoreo(document, estadosMonitoreo);
+        return;
+      }
+      estadosMonitoreoCargados = true;
+      aplicarEstadosMonitoreo(document, estadosMonitoreo);
+      document.querySelectorAll('[data-led-texto]').forEach((el) => {
+        el.textContent = ESTADOS_MONITOREO[claveMonitoreo(estadosMonitoreo.get(el.getAttribute('data-led-texto')))].texto;
+      });
+      // Contadores por estado en la leyenda de la vista general
+      const conteos = contarMonitoreo((DATA.racks || []).flatMap((r) => r.servers || []), estadosMonitoreo);
+      const leyenda = document.querySelector('#app > .gab-leyenda');
+      if (leyenda && !leyenda.querySelector('[data-conteo-monitoreo]')) {
+        leyenda.outerHTML = construirLeyendaHtml({ conteos });
+      } else {
+        document.querySelectorAll('[data-conteo-monitoreo]').forEach((el) => { el.textContent = String(conteos[el.getAttribute('data-conteo-monitoreo')] || 0); });
+      }
+    } catch (_) {
+      // Sin monitoreo disponible: los LED quedan como "sin datos"
+    } finally {
+      consultandoMonitoreo = false;
+    }
+  }
+  setInterval(() => { if (document.visibilityState === 'visible') cargarEstadosMonitoreo(); }, 30000);
 
   let lastUpdatedAt = null; // Para detectar cambios y mostrar toast
-
-  // Estado UI para físicos
-
-  const state = {
-
-    metricsCache: new Map(), // serverId -> {cpu, ram, disk, temp, uptime}
-
-    filter: 'all',
-
-    search: ''
-
-  };
 
   const PHYSICAL_PAGE_SIZES = [4, 5, 6, 8, 10, 12];
   const storedRackPageSize = Number(localStorage.getItem('physicalRackPageSize') || 6);
@@ -257,17 +271,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
   const VIRTUAL_PREVIEW_LIMIT = 6;
 
-  const VIRTUAL_GROUPS = {
-
-    menu: [
-
-      { key: 'clusters', label: 'Clusters Danec', description: 'Agrupa los hosts por clústeres definidos' },
-
-      { key: 'vsphere', label: 'VMware vSphere', description: 'Hosts dedicados a VMware vSphere' }
-
-    ]
-
-  };
 
   // Mostrar/ocultar etiquetas laterales con IP/Hostname en racks físicos (persistido)
 
@@ -277,7 +280,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
   if (toggleBtn && !isVirtuales) {
 
-    const setBtnText = () => toggleBtn.textContent = SHOW_SERVER_LABELS ? '🙈 Ocultar detalles tecnicos' : '👁️ Mostrar detalles tecnicos';
+    const setBtnText = () => { toggleBtn.innerHTML = SHOW_SERVER_LABELS ? '<span class="ic ic-ojo-no" aria-hidden="true"></span>Ocultar detalles tecnicos' : '<span class="ic ic-ojo" aria-hidden="true"></span>Mostrar detalles tecnicos'; };
 
     setBtnText();
 
@@ -343,13 +346,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         document.body.removeChild(a);
 
-        showToast('✅ Excel exportado correctamente');
+        showToast('Excel exportado correctamente');
 
       } catch (err) {
 
+        if (esCancelacionPorSalida(err)) return;
         console.error('Error exportando:', err);
 
-        showToast('❌ Error al exportar Excel');
+        showToast('Error al exportar Excel');
 
       }
 
@@ -368,8 +372,6 @@ document.addEventListener('DOMContentLoaded', function () {
   const serverForm = document.getElementById('serverForm');
 
   const rackForm = document.getElementById('rackForm');
-
-  const btnAddServer = document.getElementById('btnAddServer');
 
   const btnAddRack = document.getElementById('btnAddRack');
 
@@ -418,11 +420,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const titleEl = document.getElementById('rackModalTitle');
 
-    if (titleEl) titleEl.textContent = '🖥️ Agregar Host';
+    if (titleEl) titleEl.innerHTML = '<span class="ic ic-servidor" aria-hidden="true"></span>Agregar Host';
 
     const submitBtn = document.getElementById('rackFormSubmit');
 
-    if (submitBtn) submitBtn.textContent = '✅ Crear Host';
+    if (submitBtn) submitBtn.innerHTML = '<span class="ic ic-check" aria-hidden="true"></span>Crear Host';
 
     rackAddModal.style.display = 'flex';
 
@@ -471,7 +473,7 @@ document.addEventListener('DOMContentLoaded', function () {
     confirmAction({
       title: 'Cambios sin guardar',
       message: 'Tienes cambios sin guardar en este formulario. ¿Deseas guardarlos antes de cerrar?',
-      confirmText: '💾 Guardar',
+      confirmText: 'Guardar',
       cancelText: 'Descartar',
       tone: 'primary'
     }).then((guardar) => {
@@ -543,13 +545,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         document.body.removeChild(a);
 
-        showToast('✅ Excel exportado correctamente');
+        showToast('Excel exportado correctamente');
 
       } catch (err) {
 
+        if (esCancelacionPorSalida(err)) return;
         console.error('Error exportando:', err);
 
-        showToast('❌ Error al exportar Excel');
+        showToast('Error al exportar Excel');
 
       }
 
@@ -573,11 +576,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
       const titleEl = document.getElementById('rackModalTitle');
 
-      if (titleEl) titleEl.textContent = '🖥️✏️ Editar Host';
+      if (titleEl) titleEl.innerHTML = '<span class="ic ic-lapiz" aria-hidden="true"></span>Editar Host';
 
       const submitBtn = document.getElementById('rackFormSubmit');
 
-      if (submitBtn) submitBtn.textContent = '💾 Guardar Host';
+      if (submitBtn) submitBtn.innerHTML = '<span class="ic ic-guardar" aria-hidden="true"></span>Guardar Host';
 
 
 
@@ -600,6 +603,79 @@ document.addEventListener('DOMContentLoaded', function () {
     // Expose openRackModalForEdit globally
 
     window.openRackModalForEdit = openRackModalForEdit;
+
+    // Botón "✏️ Editar" de cada host (sin onclick inline). Se registra aquí, en la parte de
+    // virtuales: dentro de wirePhysicalUX() nunca llegaba a registrarse en esta página.
+    document.addEventListener('click', (e) => {
+      const btn = e.target.closest('.btn-edit-host');
+      if (!btn) return;
+
+      if (isReadOnlyUser()) {
+        e.preventDefault();
+        e.stopPropagation();
+        showReadOnlyToast();
+        return;
+      }
+
+      e.stopPropagation();
+      const id = Number(btn.getAttribute('data-host-id'));
+      const encodedName = btn.getAttribute('data-host-name') || '';
+      if (!Number.isInteger(id) || id <= 0) return;
+
+      window.openRackModalForEdit({ id, name: decodeURIComponent(encodedName) });
+    });
+
+    // Botón "Eliminar" de cada host. Usa la misma API que «Eliminar Rack» del detalle
+    // (DELETE /api/racks/:id, solo administradores). Si el host tiene VMs, la API lo rechaza
+    // y se pide una segunda confirmación que avisa que esas VMs también se eliminan.
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.btn-delete-host');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (isReadOnlyUser()) {
+        showReadOnlyToast();
+        return;
+      }
+      const id = Number(btn.getAttribute('data-host-id'));
+      const nombreHost = decodeURIComponent(btn.getAttribute('data-host-name') || '');
+      if (!Number.isInteger(id) || id <= 0) return;
+
+      const ok = await confirmAction({
+        title: 'Eliminar host',
+        message: `¿Eliminar el host «${nombreHost}»?`,
+        confirmText: 'Eliminar host',
+        tone: 'danger'
+      });
+      if (!ok) return;
+
+      try {
+        // Cuántas VMs tiene registradas (si tiene, se avisa antes de borrar)
+        const detalle = await fetch(`/api/racks/${id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const vms = Number(detalle?.serverCount) || 0;
+        if (vms > 0) {
+          const conVms = await confirmAction({
+            title: 'El host tiene VMs',
+            message: `«${nombreHost}» tiene ${vms} máquina${vms === 1 ? '' : 's'} virtual${vms === 1 ? '' : 'es'} registrada${vms === 1 ? '' : 's'}. Si continúas, también se eliminará${vms === 1 ? '' : 'n'} del inventario.`,
+            confirmText: 'Eliminar host y sus VMs',
+            tone: 'danger'
+          });
+          if (!conVms) return;
+        }
+        const res = await fetch(`/api/racks/${id}${vms > 0 ? '?force=true' : ''}`, { method: 'DELETE' });
+        if (!res.ok) {
+          const datos = await res.json().catch(() => ({}));
+          showToast(datos.error || 'No se pudo eliminar el host', 'error');
+          return;
+        }
+        showToast('Host eliminado', 'success');
+        if (window.loadAllData) window.loadAllData();
+        else location.reload();
+      } catch (err) {
+        console.error('Error eliminando host:', err);
+        showToast('Error de conexión al eliminar el host', 'error');
+      }
+    });
 
 
 
@@ -739,19 +815,8 @@ document.addEventListener('DOMContentLoaded', function () {
   // Normaliza el estado del servidor a: critico, activo, normal
 
   function normalizeEstado(estado) {
-
-    const e = (estado || '').toString().toLowerCase().trim()
-
-      .normalize('NFD').replace(/[\u0300-\u036f]/g, ''); // Remover acentos
-
-    if (e.includes('critico') || e.includes('crit')) return 'critico';
-
-    if (e.includes('mant')) return 'mantenimiento';
-
-    if (e.includes('inactivo') || e === 'no' || e === 'apagado') return 'inactivo';
-
-    return 'no_critico'; // Por defecto
-
+    // "NO_CRITICO" es no crítico (antes contaba como crítico por contener la palabra)
+    return normalizarCriticidad(estado, estado);
   }
 
   function getRackStatusSummary(servers = []) {
@@ -853,18 +918,18 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const pageSize = physicalPager.size;
-    const totalPages = Math.ceil(racks.length / pageSize);
 
     const renderList = () => {
       const items = racks.map((r, idx) => {
         const page = Math.floor(idx / pageSize) + 1;
         const isPageStart = idx % pageSize === 0;
-        const pageDivider = isPageStart ? `<div class="rack-order-divider">📄 Página ${page}</div>` : '';
+        const pageDivider = isPageStart ? `<div class="rack-order-divider"><span class="ic ic-pagina" aria-hidden="true"></span>Página ${page}</div>` : '';
         return `${pageDivider}<div class="rack-order-item" draggable="true" data-rack-idx="${idx}" data-rack-name="${encodeURIComponent(r.name)}">
-          <span class="rack-order-handle">☰</span>
+          <span class="rack-order-handle"><span class="ic ic-arrastrar ic-solo" aria-hidden="true"></span></span>
           <span class="rack-order-name">${fmt(r.name)}</span>
           <span class="rack-order-page">Pág ${page}</span>
           <span class="rack-order-servers">${r.servers?.length || 0} srv</span>
+          <button type="button" class="btn btn-secondary btn-sm rack-order-open" data-open="${idx}" title="Ver los servidores de este rack y sus espacios">Abrir</button>
           <span class="rack-order-arrows">
             <button type="button" class="rack-order-btn" data-move="up" ${idx === 0 ? 'disabled' : ''} title="Subir">▲</button>
             <button type="button" class="rack-order-btn" data-move="down" ${idx === racks.length - 1 ? 'disabled' : ''} title="Bajar">▼</button>
@@ -877,8 +942,8 @@ document.addEventListener('DOMContentLoaded', function () {
     modal.innerHTML = `
       <div class="modal-content rack-order-modal" role="dialog" aria-modal="true">
         <div class="modal-header">
-          <h3>🔧 Organizar Racks en Páginas</h3>
-          <button class="modal-close" id="rackOrderClose">✕ Cerrar</button>
+          <h3><span class="ic ic-cuadricula" aria-hidden="true"></span>Organizar Racks en Páginas</h3>
+          <button class="modal-close" id="rackOrderClose"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
         </div>
         <div class="modal-body">
           <p class="rack-order-hint">Arrastra los racks o usa las flechas ▲▼ para cambiar su orden. Los racks se distribuirán en páginas de <strong>${pageSize}</strong> racks.</p>
@@ -886,8 +951,8 @@ document.addEventListener('DOMContentLoaded', function () {
             ${renderList()}
           </div>
           <div class="rack-order-actions">
-            <button type="button" class="btn btn-secondary" id="rackOrderReset">🔄 Restablecer orden original</button>
-            <button type="button" class="btn btn-primary" id="rackOrderSave">💾 Guardar orden</button>
+            <button type="button" class="btn btn-secondary" id="rackOrderReset"><span class="ic ic-recargar" aria-hidden="true"></span>Restablecer orden original</button>
+            <button type="button" class="btn btn-primary" id="rackOrderSave"><span class="ic ic-guardar" aria-hidden="true"></span>Guardar orden</button>
           </div>
         </div>
       </div>
@@ -902,6 +967,11 @@ document.addEventListener('DOMContentLoaded', function () {
     // Move up/down with arrows
     const list = document.getElementById('rackOrderList');
     list?.addEventListener('click', (e) => {
+      const abrir = e.target.closest('.rack-order-open');
+      if (abrir) {
+        openRackSpacesEditor(racks[Number(abrir.getAttribute('data-open'))], racks);
+        return;
+      }
       const btn = e.target.closest('.rack-order-btn');
       if (!btn) return;
       const item = btn.closest('.rack-order-item');
@@ -972,6 +1042,144 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
+  /**
+   * «Organizar Racks» → «Abrir»: servidores de un rack con el espacio donde empieza cada uno y
+   * cuántos espacios ocupa, con la misma numeración que muestra ese rack en pantalla.
+   * Internamente «espacio» cuenta desde arriba (1 = arriba): espacio = 43 − rack_position
+   * (rack_position es la U superior; el equipo baja desde ahí).
+   */
+  function openRackSpacesEditor(rack, racks) {
+    const modal = document.getElementById('rackOrderModal');
+    if (!modal || !rack) return;
+    const TOTAL = 42;
+    const MAX_ESPACIOS = 12;
+    const ascendente = rackNumeradoDesdeArriba(rack.name);
+    // Número que se ve en pantalla para un espacio contado desde arriba, y al revés
+    const etiqueta = (e) => (ascendente ? e : TOTAL + 1 - e);
+    const desdeEtiqueta = (n) => (ascendente ? n : TOTAL + 1 - n);
+    const usuario = window.currentUser;
+    const puedeEditar = !!(usuario && (usuario.role === 'admin' || usuario.isSuperAdmin));
+    const posDe = (s) => Number(s?.rackPosition ?? s?.rack_position) || 0;
+    const udsDe = (s) => {
+      const n = Math.floor(Number(s?.rackUnits ?? s?.rack_units));
+      return Number.isFinite(n) && n > 0 ? n : 2;
+    };
+
+    const filas = (rack.servers || []).map((s) => {
+      const pos = posDe(s);
+      const espacio = pos >= 1 && pos <= TOTAL ? TOTAL + 1 - pos : null;
+      return {
+        id: s.id,
+        nombre: s.nombre || s.server_label || s.serverLabel || `Servidor ${s.id}`,
+        ip: s.ip || '',
+        espacio, unidades: udsDe(s),
+        espacioOriginal: espacio, unidadesOriginal: udsDe(s),
+      };
+    }).sort((a, b) => (a.espacio ?? 999) - (b.espacio ?? 999) || a.nombre.localeCompare(b.nombre));
+
+    // Marca rangos fuera del rack o que se cruzan con otro servidor
+    const validar = () => {
+      filas.forEach((f) => { f.error = ''; });
+      filas.forEach((f) => {
+        if (f.espacio == null) return;
+        if (f.espacio < 1 || f.espacio > TOTAL) f.error = `El espacio debe ser de 1 a ${TOTAL}`;
+        else if (f.espacio + f.unidades - 1 > TOTAL) f.error = `No cabe: pasaría del ${etiqueta(TOTAL)}`;
+      });
+      for (let i = 0; i < filas.length; i++) {
+        for (let j = i + 1; j < filas.length; j++) {
+          const a = filas[i]; const b = filas[j];
+          if (a.espacio == null || b.espacio == null) continue;
+          const cruza = a.espacio <= b.espacio + b.unidades - 1 && b.espacio <= a.espacio + a.unidades - 1;
+          if (cruza) {
+            a.error = a.error || `Se cruza con ${b.nombre}`;
+            b.error = b.error || `Se cruza con ${a.nombre}`;
+          }
+        }
+      }
+      return filas.every((f) => !f.error);
+    };
+
+    const rango = (f) => (f.espacio == null ? 'Sin ubicar'
+      : f.unidades === 1 ? `Espacio ${etiqueta(f.espacio)}` : `Del ${etiqueta(f.espacio)} al ${etiqueta(f.espacio + f.unidades - 1)}`);
+
+    const opcionesUds = (sel) => Array.from({ length: MAX_ESPACIOS }, (_, i) => i + 1)
+      .map((n) => `<option value="${n}" ${n === sel ? 'selected' : ''}>${n} ${n === 1 ? 'espacio' : 'espacios'}</option>`).join('');
+
+    const filaHtml = (f, i) => `
+      <tr class="rack-esp-fila${f.error ? ' rack-esp-fila--error' : ''}" data-i="${i}">
+        <td><strong>${fmt(f.nombre)}</strong>${f.ip ? `<br><small>${fmt(f.ip)}</small>` : ''}</td>
+        <td><input type="number" class="rack-esp-input" data-campo="espacio" min="1" max="${TOTAL}" value="${f.espacio == null ? '' : etiqueta(f.espacio)}" placeholder="—" aria-label="Espacio donde empieza ${fmt(f.nombre)}" ${puedeEditar ? '' : 'disabled'}></td>
+        <td><select class="rack-esp-select" data-campo="unidades" aria-label="Espacios que ocupa ${fmt(f.nombre)}" ${puedeEditar ? '' : 'disabled'}>${opcionesUds(f.unidades)}</select></td>
+        <td class="rack-esp-rango">${rango(f)}${f.error ? `<br><span class="rack-esp-error">${fmt(f.error)}</span>` : ''}</td>
+      </tr>`;
+
+    const pintar = () => {
+      const valido = validar();
+      const cambios = filas.filter((f) => f.espacio !== f.espacioOriginal || f.unidades !== f.unidadesOriginal).length;
+      modal.innerHTML = `
+        <div class="modal-content rack-order-modal rack-esp-modal" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h3><span class="ic ic-cuadricula" aria-hidden="true"></span>${fmt(rack.name)} · espacios</h3>
+            <button class="modal-close" id="rackEspCerrar"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
+          </div>
+          <div class="modal-body">
+            <p class="rack-order-hint">El rack tiene ${TOTAL} espacios: el <strong>${etiqueta(1)}</strong> arriba y el <strong>${etiqueta(TOTAL)}</strong> abajo. Pon en qué espacio <strong>empieza</strong> cada servidor y cuántos espacios <strong>ocupa</strong> (hacia abajo).${puedeEditar ? '' : ' Solo un administrador puede cambiarlos.'}</p>
+            ${filas.length ? `<div class="rack-esp-tabla-caja"><table class="rack-esp-tabla">
+              <thead><tr><th>Servidor</th><th>Empieza en</th><th>Ocupa</th><th>Queda</th></tr></thead>
+              <tbody>${filas.map(filaHtml).join('')}</tbody>
+            </table></div>` : '<p class="rack-order-hint">Este rack no tiene servidores.</p>'}
+            <div class="rack-order-actions">
+              <button type="button" class="btn btn-secondary" id="rackEspVolver">← Volver a la lista de racks</button>
+              ${puedeEditar ? `<button type="button" class="btn btn-primary" id="rackEspGuardar" ${valido && cambios ? '' : 'disabled'}><span class="ic ic-guardar" aria-hidden="true"></span>Guardar cambios${cambios ? ` (${cambios})` : ''}</button>` : ''}
+            </div>
+          </div>
+        </div>`;
+      modal.style.display = 'flex';
+
+      document.getElementById('rackEspCerrar')?.addEventListener('click', () => { modal.style.display = 'none'; });
+      document.getElementById('rackEspVolver')?.addEventListener('click', () => openRackOrderModal(racks));
+      modal.querySelector('.rack-esp-tabla')?.addEventListener('change', (e) => {
+        const campo = e.target.getAttribute('data-campo');
+        const fila = filas[Number(e.target.closest('tr')?.getAttribute('data-i'))];
+        if (!campo || !fila) return;
+        if (campo === 'unidades') fila.unidades = Number(e.target.value) || 1;
+        else {
+          const v = e.target.value.trim();
+          const n = Math.floor(Number(v));
+          fila.espacio = v === '' || !Number.isFinite(n) ? null : desdeEtiqueta(n);
+        }
+        pintar();
+      });
+      document.getElementById('rackEspGuardar')?.addEventListener('click', guardar);
+    };
+
+    async function guardar() {
+      if (!validar()) { pintar(); return; }
+      const cambiados = filas.filter((f) => f.espacio !== f.espacioOriginal || f.unidades !== f.unidadesOriginal);
+      const boton = document.getElementById('rackEspGuardar');
+      if (boton) { boton.disabled = true; boton.textContent = 'Guardando…'; }
+      const fallos = [];
+      for (const f of cambiados) {
+        const cuerpo = { rack_units: f.unidades };
+        if (f.espacio != null) cuerpo.rack_position = TOTAL + 1 - f.espacio;
+        try {
+          const res = await fetch(`/api/servers/${encodeURIComponent(f.id)}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+          });
+          if (!res.ok) fallos.push(f.nombre);
+        } catch (_) {
+          fallos.push(f.nombre);
+        }
+      }
+      modal.style.display = 'none';
+      if (fallos.length) showToast(`No se pudieron guardar: ${fallos.join(', ')}`, 'error');
+      else showToast(`Espacios de ${rack.name} guardados`, 'success');
+      if (window.loadAllData) window.loadAllData();
+    }
+
+    pintar();
+  }
+
   function renderPhysicalPaginationControls(pager) {
     const from = pager.total === 0 ? 0 : pager.start + 1;
     const to = pager.end;
@@ -989,8 +1197,8 @@ document.addEventListener('DOMContentLoaded', function () {
           <span class="rack-pagination__summary">Mostrando ${from}-${to} de ${pager.total}</span>
         </div>
         <div class="rack-pagination__center">
-          <button type="button" class="btn btn-secondary btn-sm" id="btnOrganizarRacks" title="Reorganizar racks entre páginas">🔧 Organizar Racks</button>
-          ${hasCustomOrder ? '<span class="rack-order-badge" title="Orden personalizado activo">✨ Orden personalizado</span>' : ''}
+          <button type="button" class="btn btn-secondary btn-sm" id="btnOrganizarRacks" title="Reorganizar racks entre páginas"><span class="ic ic-cuadricula" aria-hidden="true"></span>Organizar Racks</button>
+          ${hasCustomOrder ? '<span class="rack-order-badge" title="Orden personalizado activo"><span class="ic ic-destellos" aria-hidden="true"></span>Orden personalizado</span>' : ''}
         </div>
         <div class="rack-pagination__right">
           <button type="button" class="btn btn-secondary btn-sm" data-rack-page-action="first" ${pager.page <= 1 ? 'disabled' : ''}>Primera</button>
@@ -1029,7 +1237,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-    if (!racks || racks.length === 0) {
+    // Físicos sin rack asignado: se muestran aparte (no pertenecen a ningún rack)
+    const sinRack = isVirtuales ? [] : (DATA.servers || []).filter((s) => s.rackId == null || s.rackId === '');
+
+    if ((!racks || racks.length === 0) && !sinRack.length) {
 
       console.log('No racks to display - showing fallback message');
 
@@ -1086,75 +1297,51 @@ document.addEventListener('DOMContentLoaded', function () {
         globalIndex: pager.start + idx
       }));
 
+      const totalPorEstado = contarMonitoreo(orderedRacks.flatMap((r) => r.servers || []), estadosMonitoreo);
       app.innerHTML = `
-
       ${renderErrorBlock(DATA.meta?.error)}
-
       ${renderPhysicalPaginationControls(pager)}
-
-      <div class="rack-grid">
-
-        ${visibleRacks.map(({ rack: r, globalIndex: i }) => {
-          const summary = getRackStatusSummary(r.servers || []);
-          const modelPreview = getRackModelPreview(r.servers || []);
+      ${construirLeyendaHtml({ conteos: estadosMonitoreoCargados ? totalPorEstado : null })}
+      <div class="gab-grid rack-grid--gab">
+        ${visibleRacks.map(({ rack: r }) => {
+          const servidores = r.servers || [];
+          const summary = getRackStatusSummary(servidores);
+          const modelPreview = getRackModelPreview(servidores);
+          const gab = construirGabineteHtml({
+            nombreRack: r.name,
+            servidores,
+            estados: estadosMonitoreo,
+            detalle: SHOW_SERVER_LABELS,
+            numeracionAscendente: rackNumeradoDesdeArriba(r.name), // solo el Rack 1: 1 arriba → 42 abajo
+          });
+          const pct = Math.round((gab.ocupadas / 42) * 100);
+          const nombre = encodeURIComponent(r.name);
           return `
-
-          <div class="rack" data-view="rack" data-idx="${DATA.racks.findIndex(rack => rack.name === r.name)}" data-name="${encodeURIComponent(r.name)}" data-rack-name="${encodeURIComponent(r.name)}" title="Ver detalle de ${fmt(r.name)}">
-
-            <div class="rack-chassis">
-
-              <div class="rack-title-badge">${fmt(r.name)}</div>
-
-              <div class="rack-units">
-
-                ${generateRackUnits(r.servers.length, r.name, r.servers, SHOW_SERVER_LABELS)}
-
+          <article class="gab-card" data-rack-name="${escapeHtml(nombre)}" data-name="${escapeHtml(nombre)}" data-idx="${DATA.racks.findIndex(rack => rack.name === r.name)}" aria-label="Rack ${escapeHtml(r.name)}">
+            <div class="gab-card__cab rack-content">
+              <div>
+                <h2>${escapeHtml(r.name)}</h2>
+                <div class="gab-card__sub">${servidores.length} servidores instalados</div>
               </div>
-
-              <div class="rack-base"></div>
-
+              <span class="gab-card__ocup" title="Unidades ocupadas">${gab.ocupadas}/42U</span>
             </div>
-
-            <div class="rack-content">
-
-              <div class="rack-content__header">
-
-                <span class="rack-content__icon" aria-hidden="true">🗄️️</span>
-
-                <div class="rack-content__info">
-
-                  <h2>${fmt(r.name)}</h2>
-
-                  <div class="muted">${r.servers.length} servidores instalados</div>
-
-                  <div class="rack-content__stats">
-                    <span class="rack-kpi rack-kpi--critical">🔴 ${summary.criticos}</span>
-                    <span class="rack-kpi rack-kpi--active">🟢 ${summary.noCriticos}</span>
-                    <span class="rack-kpi rack-kpi--maint">🛠️ ${summary.mantenimiento}</span>
-                  </div>
-
-                </div>
-
-                <span class="rack-content__count" title="Unidades ocupadas">${Math.min(r.servers.length * 2, 42)}U</span>
-
-              </div>
-
-              <div class="rack-tech-hint" aria-label="Detalle tecnico del rack ${fmt(r.name)}">
-                <div class="rack-tech-hint__row"><strong>Ocupacion:</strong> ${summary.occupiedUnits}U de 42U (${summary.occupancyPct}%)</div>
-                <div class="rack-tech-hint__row"><strong>Modelos:</strong> ${modelPreview}</div>
-              </div>
-
+            <div class="gab-card__kpis">
+              <span class="gab-kpi" title="Críticos"><span class="gab-crit gab-crit--critico" aria-hidden="true"></span>${summary.criticos}</span>
+              <span class="gab-kpi" title="No críticos"><span class="gab-crit gab-crit--no-critico" aria-hidden="true"></span>${summary.noCriticos}</span>
+              <span class="gab-kpi" title="En mantenimiento"><span class="gab-crit gab-crit--mantenimiento" aria-hidden="true"></span>${summary.mantenimiento}</span>
             </div>
-
-          </div>
-
-        `;
+            <div class="gab-barra" title="Ocupación ${pct}%"><span class="gab-ancho-${Math.min(100, Math.round(pct / 5) * 5)}"></span></div>
+            ${gab.html}
+            ${construirAvisoSinUbicarHtml(gab.sinUbicar, estadosMonitoreo)}
+            <div class="rack-tech-hint ${SHOW_SERVER_LABELS ? 'mostrar' : ''}" aria-label="Detalle técnico del rack ${escapeHtml(r.name)}">
+              <div class="rack-tech-hint__row"><strong>Ocupación:</strong> ${gab.ocupadas}U de 42U (${pct}%) · ${gab.libres}U libres</div>
+              <div class="rack-tech-hint__row"><strong>Modelos:</strong> ${escapeHtml(modelPreview)}</div>
+            </div>
+          </article>`;
         }).join('')}
-
       </div>
-
+      ${sinRack.length ? `<div class="gab-grid gab-grid--sin-rack">${construirSinRackHtml(sinRack, estadosMonitoreo)}</div>` : ''}
     `;
-
       const paginationEl = document.getElementById('rackPagination');
       paginationEl?.addEventListener('click', (event) => {
         const btn = event.target.closest('[data-rack-page-action]');
@@ -1206,257 +1393,7 @@ document.addEventListener('DOMContentLoaded', function () {
         totalRacks: racks.length
       });
 
-      // Ajustar el ancho de cada rack para que quepan todos sin scroll horizontal
-
-      try {
-
-        const grid = document.querySelector('.rack-grid');
-
-        const count = grid ? grid.querySelectorAll('.rack').length : 0;
-
-        if (grid && count > 0) {
-
-          grid.style.setProperty('--rack-count', String(count));
-
-          // Gap base adaptable según el ancho disponible
-
-          const vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
-
-          const gap = vw < 1400 ? 16 : 20;
-
-          grid.style.setProperty('--rack-gap', gap + 'px');
-
-          if (SHOW_SERVER_LABELS) {
-
-            // Calcular ancho de etiquetas lateral según ancho de rack
-
-            const rackWidth = (grid.clientWidth - (count - 1) * gap) / count;
-
-            const labelsW = Math.max(180, Math.min(280, Math.floor(rackWidth * 0.46)));
-
-            grid.style.setProperty('--labels-w', labelsW + 'px');
-
-          } else {
-
-            grid.style.setProperty('--labels-w', '0px');
-
-          }
-
-        }
-
-        // Alinear etiquetas solo si están activadas
-
-        const alignServerLabels = () => {
-
-          if (!SHOW_SERVER_LABELS) return;
-
-          document.querySelectorAll('.rack').forEach(rackEl => {
-
-            const unitsInner = rackEl.querySelector('.rack-units-inner');
-
-            const labelsEl = rackEl.querySelector('.rack-labels');
-
-            if (!unitsInner || !labelsEl) return;
-
-
-
-            const rackUnits = Array.from(unitsInner.querySelectorAll('.rack-unit'));
-
-            const labels = Array.from(labelsEl.querySelectorAll('.server-label'));
-
-
-
-            if (rackUnits.length === 0) return;
-
-            // Mantener etiquetas alineadas cuando el usuario hace scroll interno.
-            if (!unitsInner.dataset.labelsScrollBound) {
-              unitsInner.addEventListener('scroll', () => {
-                requestAnimationFrame(() => {
-                  try { alignServerLabels(); } catch (_) { }
-                });
-              }, { passive: true });
-
-              const unitsContainer = rackEl.querySelector('.rack-units');
-              if (unitsContainer && !unitsContainer.dataset.wheelBound) {
-                unitsContainer.addEventListener('wheel', (event) => {
-                  const canScroll = unitsInner.scrollHeight > unitsInner.clientHeight;
-                  if (!canScroll) return;
-                  unitsInner.scrollTop += event.deltaY;
-                  event.preventDefault();
-                }, { passive: false });
-                unitsContainer.dataset.wheelBound = '1';
-              }
-              unitsInner.dataset.labelsScrollBound = '1';
-            }
-
-
-
-            // Fase 1: Calcular posiciones ideales (centro del servidor)
-            const labelData = [];
-            const labelsRect = labelsEl.getBoundingClientRect();
-
-            labelsEl.classList.remove('labels-dense', 'labels-compact');
-
-            labels.forEach(lbl => {
-              const unitIndex = parseInt(lbl.getAttribute('data-unit-index') || '0', 10);
-              const span = Math.max(1, parseInt(lbl.getAttribute('data-unit-span') || '1', 10) || 1);
-              if (isNaN(unitIndex) || unitIndex < 0 || unitIndex >= rackUnits.length) {
-                lbl.style.display = 'none';
-                return;
-              }
-
-              const firstUnit = rackUnits[unitIndex];
-              const lastUnitIndex = Math.min(rackUnits.length - 1, unitIndex + span - 1);
-              const lastUnit = rackUnits[lastUnitIndex];
-              if (!firstUnit || !lastUnit) {
-                lbl.style.display = 'none';
-                return;
-              }
-
-              lbl.style.display = '';
-
-              const firstRect = firstUnit.getBoundingClientRect();
-              const lastRect = lastUnit.getBoundingClientRect();
-
-              // Centro del servidor relativo al contenedor de etiquetas
-              const serverCenter = ((firstRect.top + lastRect.bottom) / 2) - labelsRect.top;
-
-              // Medir alto real de la etiqueta
-              lbl.style.top = '0px';
-              lbl.style.visibility = 'hidden';
-              const lblH = lbl.offsetHeight || 20;
-              lbl.style.visibility = '';
-
-              labelData.push({ el: lbl, idealTop: serverCenter, height: lblH });
-            });
-
-            // Fase 2: Posicionar etiquetas, resolver solapamientos solo cuando los haya
-            if (labelData.length > 0) {
-              const minGap = 1;
-
-              // Ordenar por posición ideal
-              labelData.sort((a, b) => a.idealTop - b.idealTop);
-
-              // Iniciar con posiciones ideales (top edge)
-              const tops = labelData.map(d => d.idealTop - d.height / 2);
-
-              // Solo resolver solapamientos entre etiquetas adyacentes
-              for (let i = 1; i < tops.length; i++) {
-                const prevBottom = tops[i - 1] + labelData[i - 1].height + minGap;
-                if (tops[i] < prevBottom) {
-                  tops[i] = prevBottom;
-                }
-              }
-
-              // Si hay muchas etiquetas y poco espacio, reducir tamaño
-              const containerH = labelsRect.height || labelsEl.clientHeight || 1;
-              const avgSpace = containerH / labelData.length;
-              let scaleCls = '';
-              if (avgSpace < 28) scaleCls = 'labels-dense';
-              else if (avgSpace < 38) scaleCls = 'labels-compact';
-              if (scaleCls) labelsEl.classList.add(scaleCls);
-
-              // Aplicar posiciones (center para CSS translateY(-50%))
-              labelData.forEach((d, i) => {
-                d.el.style.top = `${Math.round(tops[i] + d.height / 2)}px`;
-              });
-            }
-
-          });
-
-        };
-
-        requestAnimationFrame(() => alignServerLabels());
-
-        // También llamar después de un breve delay para asegurar que el layout esté completo
-
-        setTimeout(() => alignServerLabels(), 100);
-
-        // Recalcular en resize
-
-        const onResize = () => {
-
-          const vw2 = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0);
-
-          const gap2 = vw2 < 1400 ? 16 : 20;
-
-          const grid2 = document.querySelector('.rack-grid');
-
-          grid2?.style.setProperty('--rack-gap', gap2 + 'px');
-
-          if (grid2) {
-
-            const cnt2 = grid2.querySelectorAll('.rack').length;
-
-            const rackWidth2 = (grid2.clientWidth - (cnt2 - 1) * gap2) / cnt2;
-
-            if (SHOW_SERVER_LABELS) {
-
-              const labelsW2 = Math.max(180, Math.min(280, Math.floor(rackWidth2 * 0.46)));
-
-              grid2.style.setProperty('--labels-w', labelsW2 + 'px');
-
-            } else {
-
-              grid2.style.setProperty('--labels-w', '0px');
-
-            }
-
-          }
-
-          // Reajustar posiciones de etiquetas tras el reflow
-
-          requestAnimationFrame(() => {
-
-            try { alignServerLabels(); } catch (_) { }
-
-          });
-
-        };
-
-        window.addEventListener('resize', onResize, { passive: true });
-
-      } catch (_) { }
-
-      // Vincular scroll wheel en rack-units para que funcione con y sin etiquetas
-      try {
-        document.querySelectorAll('.rack').forEach(rackEl => {
-          const unitsContainer = rackEl.querySelector('.rack-units');
-          const unitsInner = rackEl.querySelector('.rack-units-inner');
-          if (unitsContainer && unitsInner && !unitsContainer.dataset.wheelBound) {
-            unitsContainer.addEventListener('wheel', (event) => {
-              const canScroll = unitsInner.scrollHeight > unitsInner.clientHeight;
-              if (!canScroll) return;
-              unitsInner.scrollTop += event.deltaY;
-              event.preventDefault();
-            }, { passive: false });
-            unitsContainer.dataset.wheelBound = '1';
-          }
-        });
-      } catch (_) { }
-
       wirePhysicalUX();
-
-      // Asignar clases few-servers / many-servers según cantidad
-
-      try {
-
-        document.querySelectorAll('.rack').forEach(rackEl => {
-
-          const units = rackEl.querySelector('.rack-units');
-
-          const count = units?.querySelectorAll('.rack-unit').length || 0;
-
-          units?.classList.remove('few-servers', 'many-servers');
-
-          if (count <= 10) units?.classList.add('few-servers');
-
-          else if (count >= 28) units?.classList.add('many-servers');
-
-        });
-
-      } catch (_) { }
-
     }
 
 
@@ -1471,11 +1408,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (!isVirtuales) return;
 
-    const allowed = new Set(['menu', 'clusters', 'vsphere']);
+    const allowed = new Set(['menu', 'clusters', 'vsphere', 'todos']);
 
     const nextMode = allowed.has(mode) ? mode : 'menu';
 
     virtualState.mode = nextMode;
+    limpiarBusquedaVirtual();
 
     if (nextMode !== 'clusterDetail') virtualState.clusterKey = null;
 
@@ -1500,6 +1438,7 @@ document.addEventListener('DOMContentLoaded', function () {
     virtualState.clusterKey = key;
 
     virtualState.mode = 'clusterDetail';
+    limpiarBusquedaVirtual();
 
     renderVirtualView();
 
@@ -1521,70 +1460,175 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-  // Función para inicializar búsqueda y filtro en servidores virtuales
+  /** Hosts que muestra la vista actual de /virtuales (la búsqueda solo mira estos) */
+  function hostsDeVistaVirtual() {
+    const clusters = virtualState.clusters || [];
+    switch (virtualState.mode) {
+      case 'clusters':
+        return [...new Set(clusters.filter((c) => c.type === 'cluster').flatMap((c) => getHostsForCluster(c.id)))];
+      case 'vsphere': {
+        const v = clusters.find((c) => c.type === 'vsphere');
+        return v ? getHostsForCluster(v.id) : [];
+      }
+      case 'todos':
+        return DATA.racks || [];
+      case 'clusterDetail': {
+        const c = getClusterDefinition(virtualState.clusterKey);
+        return c ? getHostsForCluster(c.id) : [];
+      }
+      default:
+        return [];
+    }
+  }
+
+  /** Texto en el que se busca una VM (solo datos de la VM, nada de racks físicos) */
+  function textoBusquedaVm(vm) {
+    return [vm.nombre, vm.hostname, vm.ip, vm.so, vm.serverLabel || vm.server_label]
+      .map((x) => (x || '').toString().toLowerCase()).join(' ');
+  }
+
+  /** ¿La VM pasa el filtro de criticidad elegido? */
+  function vmPasaFiltroEstado(vm, filtro) {
+    if (!filtro || filtro === 'all') return true;
+    const estado = normalizeEstado(vm.estado || '');
+    if (filtro === 'no_critico') return estado !== 'critico' && estado !== 'mantenimiento';
+    return estado === filtro;
+  }
+
+  /** Buscador y filtro: solo dentro de una vista (en el menú inicial se ocultan) */
+  function actualizarControlesBusquedaVirtual() {
+    const caja = document.querySelector('.virtual-page .header-search');
+    if (!caja) return;
+    const enMenu = !virtualState.mode || virtualState.mode === 'menu';
+    caja.hidden = enMenu;
+    const input = document.getElementById('searchVMs');
+    if (input && !enMenu) {
+      const nombres = { clusters: 'Clusters Danec', vsphere: 'VMware vSphere', todos: 'todos los hosts' };
+      const nombre = nombres[virtualState.mode] || getClusterDefinition(virtualState.clusterKey)?.name || 'esta vista';
+      input.placeholder = `Buscar VM en ${nombre}…`;
+    }
+  }
+
+  function limpiarBusquedaVirtual() {
+    virtualState.vmSearch = '';
+    virtualState.vmFilter = 'all';
+    const input = document.getElementById('searchVMs');
+    const filtro = document.getElementById('filterVMStatus');
+    if (input) input.value = '';
+    if (filtro) filtro.value = 'all';
+    document.getElementById('vmSugerencias')?.setAttribute('hidden', '');
+  }
 
   function initVMSearchAndFilter() {
-
     const searchVMs = document.getElementById('searchVMs');
-
     const filterVMStatus = document.getElementById('filterVMStatus');
+    const lista = document.getElementById('vmSugerencias');
+    if (!isVirtuales || !searchVMs) return;
 
-    if (!isVirtuales) return;
-
-
-
-    // Función para aplicar filtros y re-renderizar
+    let sugerencias = [];
+    let activa = -1;
 
     function applyVMFilters() {
-
-      const q = (searchVMs?.value || '').toLowerCase().trim();
-
-      const f = filterVMStatus?.value || 'all';
-
-
-
-      // Actualizar estado
-
-      virtualState.vmSearch = q;
-
-      virtualState.vmFilter = f;
-
-
-
-      // Re-renderizar la vista actual para que las tarjetas muestren las VMs filtradas
-
+      virtualState.vmSearch = (searchVMs.value || '').toLowerCase().trim();
+      virtualState.vmFilter = filterVMStatus?.value || 'all';
       renderVirtualView();
-
-
-
-      // Scroll al primer resultado si hay búsqueda
-
-      if (q) {
-
+      if (virtualState.vmSearch) {
         setTimeout(() => {
-
-          const firstMatch = document.querySelector('.vm-node.vm-match, .host-card:not(.host-no-matches)');
-
-          if (firstMatch) {
-
-            firstMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-          }
-
+          document.querySelector('.vm-node.vm-match')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 100);
-
       }
-
     }
 
+    const cerrar = () => {
+      lista?.setAttribute('hidden', '');
+      searchVMs.setAttribute('aria-expanded', 'false');
+      searchVMs.removeAttribute('aria-activedescendant');
+      activa = -1;
+    };
 
+    const resaltar = (texto, q) => {
+      const t = String(texto || '');
+      const i = t.toLowerCase().indexOf(q);
+      if (!q || i < 0) return fmt(t);
+      return `${escapeHtml(t.slice(0, i))}<mark>${escapeHtml(t.slice(i, i + q.length))}</mark>${escapeHtml(t.slice(i + q.length))}`;
+    };
 
-    // Event listeners
+    function mostrarSugerencias() {
+      if (!lista) return;
+      const q = (searchVMs.value || '').toLowerCase().trim();
+      if (!q) { cerrar(); return; }
+      const filtro = filterVMStatus?.value || 'all';
+      const candidatas = [];
+      const vistos = new Set();
+      for (const host of hostsDeVistaVirtual()) {
+        for (const vm of host.servers || []) {
+          if (vistos.has(vm.id) || !vmPasaFiltroEstado(vm, filtro)) continue;
+          if (!textoBusquedaVm(vm).includes(q)) continue;
+          vistos.add(vm.id);
+          const nombre = (vm.nombre || vm.hostname || vm.ip || '').toString();
+          const n = nombre.toLowerCase();
+          candidatas.push({ vm, host, nombre, rango: n.startsWith(q) ? 0 : (n.includes(q) ? 1 : 2) });
+        }
+      }
+      candidatas.sort((a, b) => a.rango - b.rango || a.nombre.localeCompare(b.nombre));
+      sugerencias = candidatas.slice(0, 8);
+      activa = -1;
+      const mas = candidatas.length - sugerencias.length;
+      lista.innerHTML = sugerencias.length
+        ? sugerencias.map((c, i) => `<li role="option" id="vmSug-${i}" class="vm-sugerencia" data-i="${i}" aria-selected="false">
+            <span class="vm-sugerencia__nombre">${resaltar(c.nombre, q)}</span>
+            <span class="vm-sugerencia__meta">${resaltar(c.vm.ip || 'Sin IP', q)} · ${fmt(c.host.name)}</span>
+          </li>`).join('') + (mas > 0 ? `<li class="vm-sugerencia vm-sugerencia--info" aria-disabled="true">${mas} coincidencias más: sigue escribiendo</li>` : '')
+        : '<li class="vm-sugerencia vm-sugerencia--info" aria-disabled="true">Sin coincidencias en esta vista</li>';
+      lista.removeAttribute('hidden');
+      searchVMs.setAttribute('aria-expanded', 'true');
+    }
 
-    searchVMs?.addEventListener('input', debounce(applyVMFilters, 300));
+    function elegir(i) {
+      const c = sugerencias[i];
+      if (!c) return;
+      searchVMs.value = c.nombre;
+      cerrar();
+      applyVMFilters();
+      setTimeout(() => {
+        const nodo = document.querySelector(`.vm-node[data-id="${encodeURIComponent(c.vm.id)}"]`);
+        if (!nodo) return;
+        nodo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        nodo.classList.add('vm-elegida');
+        setTimeout(() => nodo.classList.remove('vm-elegida'), 2200);
+      }, 120);
+    }
 
-    filterVMStatus?.addEventListener('change', applyVMFilters);
+    const marcar = (i) => {
+      const items = lista ? [...lista.querySelectorAll('.vm-sugerencia[data-i]')] : [];
+      if (!items.length) return;
+      activa = (i + items.length) % items.length;
+      items.forEach((el, k) => el.setAttribute('aria-selected', String(k === activa)));
+      searchVMs.setAttribute('aria-activedescendant', `vmSug-${activa}`);
+      items[activa].scrollIntoView({ block: 'nearest' });
+    };
 
+    const filtrarConPausa = debounce(applyVMFilters, 300);
+    searchVMs.addEventListener('input', () => { mostrarSugerencias(); filtrarConPausa(); });
+    searchVMs.addEventListener('focus', () => { if (searchVMs.value.trim()) mostrarSugerencias(); });
+    searchVMs.addEventListener('keydown', (e) => {
+      const abierta = lista && !lista.hasAttribute('hidden');
+      if (e.key === 'ArrowDown' && abierta) { e.preventDefault(); marcar(activa + 1); }
+      else if (e.key === 'ArrowUp' && abierta) { e.preventDefault(); marcar(activa - 1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (abierta && activa >= 0) elegir(activa);
+        else { cerrar(); applyVMFilters(); }
+      } else if (e.key === 'Escape') { cerrar(); }
+    });
+    lista?.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('.vm-sugerencia[data-i]');
+      if (!li) return;
+      e.preventDefault(); // el campo no pierde el foco antes de elegir
+      elegir(Number(li.getAttribute('data-i')));
+    });
+    searchVMs.addEventListener('blur', () => setTimeout(cerrar, 150));
+    filterVMStatus?.addEventListener('change', () => { applyVMFilters(); if (searchVMs.value.trim()) mostrarSugerencias(); });
   }
 
 
@@ -1627,21 +1671,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     document.querySelectorAll('.host-card').forEach(card => {
 
-      const hasMatches = card.querySelector('.vm-match') !== null;
 
       const noMatchClass = card.classList.contains('host-no-matches');
 
 
 
-      if (hasFilter && noMatchClass) {
-
-        card.style.opacity = '0.4';
-
-      } else {
-
-        card.style.opacity = '';
-
-      }
+      card.style.display = hasFilter && noMatchClass ? 'none' : '';
 
     });
 
@@ -1759,6 +1794,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
       content = renderVirtualClusters();
 
+    } else if (virtualState.mode === 'todos') {
+      content = renderVirtualTodos();
     } else if (virtualState.mode === 'vsphere') {
 
       content = renderVirtualVsphere();
@@ -1773,13 +1810,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
     }
 
-    app.innerHTML = `${errorBlock}${content}`;
+    // Inventario + estado de monitoreo consolidado de todas las VMs
+    const todasLasVms = (DATA.racks || []).flatMap((r) => r.servers || []);
+    const leyenda = estadosMonitoreoCargados ? construirLeyendaHtml({ conteos: contarMonitoreo(todasLasVms, estadosMonitoreo), nota: 'Estado de monitoreo en vivo de las VMs (se actualiza cada 30 s)' }) : '';
+    app.innerHTML = `${errorBlock}${leyenda}${content}`;
 
 
 
     // Actualizar visibilidad de botones del header
 
     updateHeaderButtons();
+    actualizarControlesBusquedaVirtual();
 
 
 
@@ -1798,6 +1839,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // Aplicar estilos visuales post-render para VMs filtradas
 
     applyVMVisualStyles();
+    // Solo lectura también en los botones recién dibujados (p. ej. tras refrescar el monitoreo)
+    disableReadOnlyActions();
 
 
 
@@ -1810,13 +1853,26 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (isVirtuales && virtualState.mode === 'menu') {
 
+      // «Crear nuevo servidor virtual»: formulario de alta de una VM (se elige su host)
+      document.getElementById('btnCreateVM')?.addEventListener('click', () => {
+        if (isReadOnlyUser()) { showReadOnlyToast(); return; }
+        window.serverManager?.openServerModal();
+      });
+
       // Botón para crear nueva vista (aparece en el menú principal)
 
       const btnCreateView = document.getElementById('btnCreateView');
 
       btnCreateView?.addEventListener('click', async () => {
+        if (isReadOnlyUser()) { showReadOnlyToast(); return; }
 
-        const viewName = prompt('Nombre de la nueva vista (ej: Power Systems, AIX Hosts):');
+        const viewName = await pedirTexto({
+          titulo: 'Nueva vista',
+          etiqueta: 'Nombre de la nueva vista',
+          mensaje: 'Agrupa hosts virtuales bajo un nombre (ej.: Power Systems, Hosts AIX).',
+          textoAceptar: 'Crear',
+          maxLength: 80,
+        });
 
         if (!viewName || !viewName.trim()) return;
 
@@ -1917,6 +1973,49 @@ document.addEventListener('DOMContentLoaded', function () {
               const editBtn = e.target.closest('.view-edit-btn');
 
               const deleteBtn = e.target.closest('.view-delete-btn');
+              const grupoEdit = e.target.closest('.clusters-grupo-edit-btn');
+              const grupoDelete = e.target.closest('.clusters-grupo-delete-btn');
+              const danec = (virtualState.clusters || []).filter((c) => c.type === 'cluster');
+              if (grupoEdit) {
+                e.stopPropagation();
+                // Uno por uno: se puede dejar igual o cancelar en cualquier momento
+                let cambios = 0;
+                for (let i = 0; i < danec.length; i += 1) {
+                  const c = danec[i];
+                  const nuevo = await pedirTexto({ titulo: `Renombrar clúster (${i + 1} de ${danec.length})`, etiqueta: `Nuevo nombre de «${c.name}»`, valor: c.name, textoAceptar: i + 1 < danec.length ? 'Siguiente' : 'Guardar', maxLength: 80 });
+                  if (nuevo === null || nuevo === undefined) break;
+                  if (!nuevo.trim() || nuevo.trim() === c.name) continue;
+                  try {
+                    const res = await fetch(`/api/clusters/${encodeURIComponent(c.id)}`, {
+                      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nuevo.trim() }),
+                    });
+                    if (!res.ok) { const r = await res.json().catch(() => ({})); showToast(r.error || 'Error actualizando el clúster', 'error'); break; }
+                    cambios += 1;
+                  } catch { showToast('Error de red', 'error'); break; }
+                }
+                if (cambios) { showToast(cambios === 1 ? 'Clúster actualizado' : `${cambios} clústeres actualizados`); await fetchData(); }
+                return;
+              }
+              if (grupoDelete) {
+                e.stopPropagation();
+                const accepted = await confirmAction({
+                  title: 'Eliminar Clusters Danec',
+                  message: `¿Eliminar los ${danec.length} clústeres (${danec.map((c) => c.name).join(', ')})? Los hosts y sus máquinas virtuales no se borran: siguen en «Todos los hosts».`,
+                  confirmText: 'Eliminar clústeres',
+                  tone: 'danger',
+                });
+                if (!accepted) return;
+                let eliminados = 0;
+                for (const c of danec) {
+                  try {
+                    const res = await fetch(`/api/clusters/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                    if (!res.ok) { const r = await res.json().catch(() => ({})); showToast(r.error || `Error eliminando ${c.name}`, 'error'); break; }
+                    eliminados += 1;
+                  } catch { showToast('Error de red', 'error'); break; }
+                }
+                if (eliminados) { showToast(eliminados === 1 ? 'Clúster eliminado' : `${eliminados} clústeres eliminados`); await fetchData(); }
+                return;
+              }
 
 
 
@@ -1928,7 +2027,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 const currentName = decodeURIComponent(editBtn.getAttribute('data-view-name') || '');
 
-                const newName = prompt('Nuevo nombre de la vista:', currentName);
+                const newName = await pedirTexto({ titulo: 'Renombrar vista', etiqueta: 'Nuevo nombre de la vista', valor: currentName, textoAceptar: 'Guardar', maxLength: 80 });
 
                 if (!newName || !newName.trim() || newName.trim() === currentName) return;
 
@@ -2160,7 +2259,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         btnEditCluster.addEventListener('click', async () => {
 
-          const newName = prompt('Nuevo nombre para el clúster:', cluster.name);
+          const newName = await pedirTexto({ titulo: 'Renombrar clúster', etiqueta: 'Nuevo nombre del clúster', valor: cluster.name, textoAceptar: 'Guardar', maxLength: 80 });
 
           if (!newName || newName.trim() === cluster.name) return;
 
@@ -2281,90 +2380,70 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
+  /** Hosts y VMs de una tarjeta del inicio (datos reales del inventario) */
+  function conteoVista(hosts) {
+    const vms = hosts.reduce((acc, h) => acc + (h?.servers?.length || 0), 0);
+    return `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} · ${vms} VMs`;
+  }
+
   function renderVirtualMenu() {
+    const clusters = virtualState.clusters || [];
+    const vsphere = clusters.find((c) => c.type === 'vsphere');
+    const hostsClusters = [...new Set(clusters.filter((c) => c.type === 'cluster').flatMap((c) => getHostsForCluster(c.id)))];
 
-    // Combinar opciones estáticas con vistas dinámicas de la base de datos
+    // Botones con texto: editar / eliminar el grupo guardado en la base de datos
+    const acciones = (registro, nombre) => registro ? `
+        <div class="virtual-card__acciones">
+          <button type="button" class="view-edit-btn virtual-card__btn" data-view-id="${encodeURIComponent(registro.id)}" data-view-name="${encodeURIComponent(registro.name)}" title="Cambiar el nombre de ${fmt(nombre)}"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
+          <button type="button" class="view-delete-btn virtual-card__btn virtual-card__btn--peligro" data-view-id="${encodeURIComponent(registro.id)}" data-view-name="${encodeURIComponent(registro.name)}" title="Eliminar ${fmt(nombre)}"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
+        </div>` : `
+        <div class="virtual-card__acciones virtual-card__acciones--nota">${fmt(nombre === 'Todos los hosts' ? 'Se arma sola con el inventario' : 'Edita cada clúster al entrar')}</div>`;
 
-    const staticOptions = VIRTUAL_GROUPS.menu.map(opt => `
+    // «Clusters Danec» reúne varios clústeres: Editar los renombra y Eliminar los quita (los hosts no se tocan)
+    const accionesClusters = () => clusters.some((c) => c.type === 'cluster') ? `
+        <div class="virtual-card__acciones">
+          <button type="button" class="clusters-grupo-edit-btn virtual-card__btn" title="Cambiar el nombre de los clústeres"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
+          <button type="button" class="clusters-grupo-delete-btn virtual-card__btn virtual-card__btn--peligro" title="Eliminar los clústeres Danec"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
+        </div>` : '';
 
-    <button class="virtual-option" data-virtual-mode="${encodeURIComponent(opt.key)}">
+    const tarjeta = ({ atributos, nombre, descripcion, hosts, registro, accionesHtml }) => `
+      <div class="virtual-card">
+        <button class="virtual-option" ${atributos}>
+          <span class="virtual-option__label">${fmt(nombre)}</span>
+          <span class="virtual-option__desc">${fmt(descripcion)}</span>
+          <span class="virtual-option__conteo">${conteoVista(hosts)}</span>
+        </button>${accionesHtml ?? acciones(registro, nombre)}
+      </div>`;
 
-      <span class="virtual-option__label">${opt.label}</span>
-
-      <span class="virtual-option__desc">${opt.description}</span>
-
-    </button>
-
-  `);
-
-
-
-    // Vistas dinámicas (clusters con type='view') con botones de editar/eliminar
-
-    const dynamicViews = (virtualState.clusters || []).filter(c => c.type === 'view');
-
-    const dynamicOptions = dynamicViews.map(v => `
-
-    <div class="virtual-option-wrapper u-relativo">
-
-      <button class="virtual-option" data-cluster-key="${encodeURIComponent(v.key || '')}" data-virtual-mode="clusterDetail">
-
-        <span class="virtual-option__label">${fmt(v.name)}</span>
-
-        <span class="virtual-option__desc">${fmt(v.description || 'Vista personalizada de hosts')}</span>
-
-      </button>
-
-      <div class="view-actions vista-acciones-flotantes">
-
-        <button class="view-edit-btn btn-mini btn-mini--azul" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Editar">✏️</button>
-
-        <button class="view-delete-btn btn-mini btn-mini--rojo" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Eliminar">🗑️</button>
-
-      </div>
-
-    </div>
-
-  `);
-
-
-
-    const allOptions = [...staticOptions, ...dynamicOptions].join('');
-
-
+    const opciones = [
+      tarjeta({ atributos: 'data-virtual-mode="clusters"', nombre: 'Clusters Danec', descripcion: 'Agrupa los hosts por clústeres definidos', hosts: hostsClusters, registro: null, accionesHtml: accionesClusters() }),
+      tarjeta({ atributos: 'data-virtual-mode="vsphere"', nombre: vsphere?.name || 'VMware vSphere', descripcion: 'Hosts dedicados a VMware vSphere', hosts: vsphere ? getHostsForCluster(vsphere.id) : [], registro: vsphere }),
+      tarjeta({ atributos: 'data-virtual-mode="todos"', nombre: 'Todos los hosts', descripcion: 'Todos los hosts del inventario, estén o no en un clúster', hosts: DATA.racks || [], registro: null }),
+      ...clusters.filter((c) => c.type === 'view').map((v) => tarjeta({
+        atributos: `data-cluster-key="${encodeURIComponent(v.key || '')}" data-virtual-mode="clusterDetail"`,
+        nombre: v.name, descripcion: v.description || 'Vista personalizada de hosts', hosts: getHostsForCluster(v.id), registro: v,
+      })),
+    ].join('');
 
     return `
-
     <section class="virtual-menu">
-
       <div class="virtual-menu__header">
-
         <h2>Selecciona una vista</h2>
-
         <p class="muted">Elige cómo agrupar los hosts virtuales</p>
-
       </div>
-
       <div class="virtual-option-grid">
-
-        ${allOptions}
-
+        ${opciones}
       </div>
-
       <div class="virtual-menu__actions vista-acciones">
-
-        <button id="btnCreateView" class="home-btn btn-color-verde btn-grande">
-
-          ✨ Crear Nueva Vista
-
+        <button id="btnCreateVM" type="button" class="home-btn btn-color-verde btn-grande">
+          <span class="ic ic-plus" aria-hidden="true"></span>Crear nuevo servidor virtual
         </button>
-
+        <button id="btnCreateView" type="button" class="virtual-menu__secundario" title="Agrupa hosts bajo un nombre, como Power IBM">
+          <span class="ic ic-cuadricula" aria-hidden="true"></span>Crear grupo de hosts
+        </button>
       </div>
-
     </section>
-
   `;
-
   }
 
 
@@ -2375,7 +2454,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     <div class="virtual-subnav">
 
-      <button class="subnav-btn" data-virtual-mode="${encodeURIComponent(mode)}">← Volver</button>
+      <button class="subnav-btn" data-virtual-mode="${encodeURIComponent(mode)}"><span class="ic ic-atras" aria-hidden="true"></span>Volver</button>
 
       <h2>${fmt(title)}</h2>
 
@@ -2418,14 +2497,15 @@ document.addEventListener('DOMContentLoaded', function () {
             <h2>${fmt(group.name)}</h2>
 
             <p class="muted">${fmt(hosts.map(h => h.name).join(', ') || 'Sin hosts asignados')}</p>
+            ${resumenMonitoreoHtml(hosts.flatMap((h) => h.servers || []), { titulo: 'Monitoreo del clúster' })}
 
           </div>
 
           <div class="virtual-option-actions">
 
-             <button class="view-edit-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Editar nombre">✏️</button>
+             <button class="view-edit-btn virtual-card__btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Cambiar el nombre del clúster"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar clúster</button>
 
-             <button class="view-delete-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Eliminar clúster">🗑️</button>
+             <button class="view-delete-btn virtual-card__btn virtual-card__btn--peligro" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Eliminar clúster"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar clúster</button>
 
           </div>
 
@@ -2464,6 +2544,27 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
 
+
+  /** Todos los hosts del inventario (incluidos los que no están en ningún clúster) y las VMs sin host */
+  function renderVirtualTodos() {
+    const hosts = DATA.racks || [];
+    const sinHost = (DATA.servers || []).filter((s) => s.rackId == null || s.rackId === '');
+    return `
+    ${renderVirtualSubnav('Todos los hosts')}
+    <div class="cluster-container cluster-container--todos">
+      <section class="cluster-section cluster-section--todos">
+        <header class="cluster-section__header">
+          <div>
+            <h3>${hosts.length} hosts · ${(DATA.servers || []).length} VMs</h3>
+            ${resumenMonitoreoHtml(DATA.servers || [], { titulo: 'Monitoreo de todas las VMs' })}
+          </div>
+        </header>
+        <div class="cluster-hosts">${renderVirtualHostCards(hosts, 'No hay hosts virtuales registrados.', { preview: true })}</div>
+      </section>
+      ${construirSinRackHtml(sinHost, estadosMonitoreo, { titulo: 'VMs sin host asignado', descripcion: 'Máquinas virtuales del inventario sin host. Ábrelas y edítalas para asignarles un host.', unidad: 'VMs' })}
+    </div>
+  `;
+  }
 
   function renderVirtualVsphere() {
 
@@ -2643,16 +2744,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-  function getHostsByNames(names = []) {
-
-    const targets = new Set(names.map(n => n.toUpperCase()));
-
-    return (DATA.racks || []).filter(host => targets.has((host?.name || '').toString().trim().toUpperCase()));
-
-  }
-
-
-
   function getHostsForCluster(clusterId) {
 
     const links = virtualState.clusterHostsById?.[clusterId] || [];
@@ -2678,6 +2769,24 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
 
+
+  /** Estado de monitoreo consolidado de un conjunto de VMs (y opcionalmente del host físico) */
+  function resumenMonitoreoHtml(vms, { hostNombre = null, titulo = 'Monitoreo' } = {}) {
+    const conteos = contarMonitoreo(vms, estadosMonitoreo);
+    const partes = Object.entries(ESTADOS_MONITOREO)
+      .filter(([k]) => conteos[k])
+      .map(([k, m]) => `<span class="estado-consolidado__item" title="${escapeHtml(m.descripcion)}"><span class="gab-led gab-led--${m.clase}" aria-hidden="true"></span>${conteos[k]} ${escapeHtml(m.texto)}</span>`);
+    let host = '';
+    if (hostNombre) {
+      const clave = estadosHostPorNombre.get(String(hostNombre).toLowerCase());
+      if (clave) {
+        const m = ESTADOS_MONITOREO[claveMonitoreo(clave)];
+        host = `<span class="estado-consolidado__item estado-consolidado__host" title="Estado del host"><span class="gab-led gab-led--${m.clase}" aria-hidden="true"></span>Host ${escapeHtml(m.texto)}</span>`;
+      }
+    }
+    if (!partes.length && !host) return '';
+    return `<div class="estado-consolidado" aria-label="${escapeHtml(titulo)}">${host}${partes.length ? `<span class="estado-consolidado__titulo">VMs:</span>${partes.join('')}` : ''}</div>`;
+  }
 
   function renderVirtualHostCard(host, options = {}) {
 
@@ -2711,9 +2820,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
       if (vmSearch) {
 
-        const fields = [vm.hostname, vm.nombre, vm.ip, vm.so].map(x => (x || '').toLowerCase()).join(' ');
-
-        if (!fields.includes(vmSearch)) return false;
+        if (!textoBusquedaVm(vm).includes(vmSearch)) return false;
 
       }
 
@@ -2809,6 +2916,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
       vmButtons += `
 
+          <div class="vm-tile ${dimClass ? 'vm-tile--dim' : ''}">
           <button class="vm-node status-${st} ${dimClass} ${matchClass}" data-view="server" data-id="${encodeURIComponent(vm.id)}" data-tooltip="${tooltipAttr}" data-estado="${estado}">
 
             <svg class="pc-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -2835,11 +2943,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
             </svg>
 
+            <span class="gab-led gab-led--${ESTADOS_MONITOREO[claveMonitoreo(estadosMonitoreo.get(String(vm.id)))].clase} vm-led" data-led-id="${escapeHtml(String(vm.id))}" aria-hidden="true"></span>
             <span class="vm-num">${id}</span>
 
             <span class="vm-label">${label}</span>
 
           </button>
+          <span class="vm-acciones">
+            <button type="button" class="vm-accion vm-editar" data-vm-id="${encodeURIComponent(vm.id)}" title="Editar servidor virtual ${label}">Editar</button>
+            <button type="button" class="vm-accion vm-eliminar" data-vm-id="${encodeURIComponent(vm.id)}" data-vm-name="${encodeURIComponent(vm.nombre || vm.hostname || vm.ip || '')}" title="Eliminar servidor virtual ${label}">Eliminar</button>
+          </span>
+          </div>
 
         `;
 
@@ -2865,19 +2979,23 @@ document.addEventListener('DOMContentLoaded', function () {
 
             <div class="host-card__title">
 
-              <span class="host-card__icon" aria-hidden="true">🖥️</span>
+              <span class="host-card__icon" aria-hidden="true"><span class="ic ic-servidor ic-solo" aria-hidden="true"></span></span>
 
               <div>
 
                 <h3>${fmt(host.name)}</h3>
 
                 <span class="host-card__meta">${vmCount} VMs activas</span>
+                ${resumenMonitoreoHtml(host?.servers || [], { hostNombre: host?.name })}
 
               </div>
 
             </div>
 
-            <button class="btn-edit-host btn-mini btn-mini--azul u-mr-8" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Editar nombre del host">✏️ Editar</button>
+            <div class="host-card__acciones">
+              <button class="btn-edit-host btn-mini btn-mini--azul" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Cambiar el nombre del host"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar host</button>
+              <button class="btn-delete-host btn-mini btn-mini--rojo" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Eliminar host"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar host</button>
+            </div>
 
             <span class="host-card__count">${vmCount} VMs</span>
 
@@ -2900,415 +3018,6 @@ document.addEventListener('DOMContentLoaded', function () {
         </article>
 
       `;
-
-  }
-
-
-
-  function generateRackUnits(serverCount, rackName, servers, withLabels = false) {
-
-    const units = [];
-
-    const totalUnits = 42;
-    // Rack 1 muestra numeración 1→42; los demás 42→1
-    const isReversedRack = /^rack\s*1$/i.test((rackName || '').trim());
-
-    const serverHeight = 2; // Cada servidor ocupa 2U
-
-
-
-    // Crear array para marcar qué unidades están ocupadas por servidores
-
-    const occupiedUnits = new Array(totalUnits).fill(false);
-
-    const serverColors = new Array(totalUnits).fill('off');
-
-    const serverInfo = new Array(totalUnits).fill(null);
-
-    const serverIds = new Array(totalUnits).fill(null);
-
-    const serverIPs = new Array(totalUnits).fill('');
-
-    const serverHNs = new Array(totalUnits).fill('');
-    const serverOrderByUnit = new Array(totalUnits).fill(-1);
-    const serverSpanByUnit = new Array(totalUnits).fill(0);
-
-    const normalizeRackUnits = (value, fallback = 2) => {
-      if (value == null || value === '') return fallback;
-      const parsed = Number(value);
-      if (!Number.isFinite(parsed)) return fallback;
-      const normalized = Math.floor(parsed);
-      if (normalized <= 0) return 0;
-      return normalized;
-    };
-
-
-
-    if (servers && servers.length > 0) {
-
-      // Verificar si los servidores tienen rack_position definido
-
-      const hasPositions = servers.some(s => s.rackPosition != null && s.rackPosition > 0);
-
-
-
-      if (hasPositions) {
-
-        // MODO POSICIONADO: Usar las posiciones exactas de la base de datos
-        let serverOrder = 0;
-
-        servers.forEach((serverData, i) => {
-
-          const position = serverData.rackPosition || null;
-
-          const units = normalizeRackUnits(serverData.rackUnits ?? serverData.rack_units, 2);
-          if (units <= 0) return;
-
-
-
-          // Convertir posición de rack a índice de array (42 -> índice 0, 41 -> índice 1, etc.)
-
-          let startIndex;
-
-          if (position && position > 0 && position <= totalUnits) {
-
-            startIndex = totalUnits - position; // Posición 42 = índice 0, posición 1 = índice 41
-
-          } else {
-
-            // Si no tiene posición, buscar primer espacio disponible
-
-            startIndex = -1;
-
-            for (let j = 0; j < totalUnits - units + 1; j++) {
-
-              let canFit = true;
-
-              for (let k = 0; k < units; k++) {
-
-                if (occupiedUnits[j + k]) {
-
-                  canFit = false;
-
-                  break;
-
-                }
-
-              }
-
-              if (canFit) {
-
-                startIndex = j;
-
-                break;
-
-              }
-
-            }
-
-          }
-
-
-
-          if (startIndex >= 0 && startIndex < totalUnits) {
-
-            // Determinar el color del servidor basado en el estado real
-
-            let serverColor;
-
-            const estadoNorm = normalizeEstado(serverData.estado || serverData.activo || '');
-
-            if (estadoNorm === 'critico') {
-
-              serverColor = 'red';  // Crítico (servidor importante)
-
-            } else if (estadoNorm === 'inactivo') {
-
-              serverColor = 'gray';  // Inactivo
-
-            } else if (estadoNorm === 'mantenimiento') {
-
-              serverColor = 'orange';  // En mantenimiento
-
-            } else {
-
-              serverColor = 'green';  // Activo/Normal
-
-            }
-
-
-
-            const tooltipInfo = `IP: ${fmt(serverData.ip)}&#10;Hostname: ${fmt(serverData.hostname || serverData.nombre)}`;
-
-            const sid = serverData.id;
-
-            const ipVal = serverData.ip || '';
-
-            const hnVal = serverData.hostname || serverData.nombre || '';
-
-
-
-            // Marcar las unidades ocupadas por este servidor
-            let placedUnits = 0;
-
-            for (let u = 0; u < units; u++) {
-
-              const idx = startIndex + u;
-
-              if (idx < totalUnits) {
-
-                occupiedUnits[idx] = true;
-
-                serverColors[idx] = serverColor;
-
-                serverInfo[idx] = tooltipInfo;
-
-                serverIds[idx] = sid;
-
-                serverIPs[idx] = ipVal;
-
-                serverHNs[idx] = hnVal;
-                serverOrderByUnit[idx] = serverOrder;
-                serverSpanByUnit[idx] = units;
-                placedUnits++;
-
-              }
-            }
-
-            if (placedUnits > 0) {
-              serverOrder++;
-            }
-
-          }
-
-        });
-
-      } else {
-
-        // MODO LEGACY: Distribuir uniformemente (sin rack_position)
-
-        const activeServers = Math.min(servers.length, Math.floor(totalUnits / serverHeight));
-
-        const totalServerUnits = activeServers * serverHeight;
-
-        const availableSpace = totalUnits - totalServerUnits;
-
-        const gaps = activeServers + 1;
-
-        const baseGapSize = Math.floor(availableSpace / gaps);
-
-        const extraSpaces = availableSpace % gaps;
-
-
-
-        let currentPos = baseGapSize;
-    let serverOrder = 0;
-
-
-
-        for (let i = 0; i < activeServers; i++) {
-
-          if (i < extraSpaces) {
-
-            currentPos += 1;
-
-          }
-
-
-
-          const serverData = servers[i] || { id: `missing-${i + 1}`, ip: '', hostname: '', nombre: '' };
-          const units = normalizeRackUnits(serverData.rackUnits ?? serverData.rack_units, serverHeight);
-          if (units <= 0) {
-            continue;
-          }
-
-
-
-          // Determinar el color del servidor basado en el estado real
-
-          let serverColor;
-
-          const estadoNorm = normalizeEstado(serverData.estado || serverData.activo || '');
-
-          if (estadoNorm === 'critico') {
-
-            serverColor = 'red';  // Crítico (servidor importante)
-
-          } else if (estadoNorm === 'inactivo') {
-
-            serverColor = 'gray';  // Inactivo
-
-          } else if (estadoNorm === 'mantenimiento') {
-
-            serverColor = 'orange';  // En mantenimiento
-
-          } else {
-
-            serverColor = 'green';  // Activo/Normal
-
-          }
-
-
-
-          const tooltipInfo = serverData ? `IP: ${fmt(serverData.ip)}&#10;Hostname: ${fmt(serverData.hostname || serverData.nombre)}` : '';
-
-
-
-          if (currentPos < totalUnits) {
-            const sid = serverData ? serverData.id : null;
-            const ipVal = serverData?.ip || '';
-            const hnVal = serverData?.hostname || serverData?.nombre || '';
-            let placed = 0;
-
-            for (let u = 0; u < units; u++) {
-              const idx = currentPos + u;
-              if (idx >= totalUnits) break;
-              occupiedUnits[idx] = true;
-              serverColors[idx] = serverColor;
-              serverInfo[idx] = tooltipInfo;
-              serverIds[idx] = sid;
-              serverIPs[idx] = ipVal;
-              serverHNs[idx] = hnVal;
-              serverOrderByUnit[idx] = serverOrder;
-              serverSpanByUnit[idx] = units;
-              placed++;
-            }
-
-            if (placed > 0) {
-              serverOrder++;
-            }
-
-            currentPos += units + baseGapSize;
-
-          }
-
-        }
-
-      }
-
-    }
-
-
-
-    // Alternancia robusta basada en el orden visual final dentro del rack.
-    const visualServerOrderByUnit = new Array(totalUnits).fill(-1);
-    let visualServerOrder = 0;
-    for (let i = 0; i < totalUnits; i++) {
-      if (!occupiedUnits[i]) continue;
-      const isServerStart = i === 0 || !occupiedUnits[i - 1] || serverIds[i] !== serverIds[i - 1];
-      if (isServerStart) {
-        visualServerOrderByUnit[i] = visualServerOrder;
-        visualServerOrder++;
-      } else {
-        visualServerOrderByUnit[i] = visualServerOrderByUnit[i - 1];
-      }
-    }
-
-    for (let i = 0; i < totalUnits; i++) {
-
-      const isServer = occupiedUnits[i];
-
-      const isFirstUnitOfServer = isServer && (i === 0 || serverIds[i] !== serverIds[i - 1]);
-
-      const statusColor = serverColors[i];
-
-      const tooltip = serverInfo[i] ? `title="${serverInfo[i]}&#10;Arrastrar para mover a otro rack"` : '';
-
-      const sid = serverIds[i];
-
-      const dataAttrs = sid ? `data-view="server" data-id="${encodeURIComponent(sid)}" data-server-id="${encodeURIComponent(sid)}"` : '';
-
-      const draggableAttr = isFirstUnitOfServer && sid ? 'draggable="true"' : '';
-
-      const ip = serverIPs[i] || '';
-
-      const hn = serverHNs[i] || '';
-
-      const serverNameAttr = hn ? `data-server-name="${encodeURIComponent(hn)}"` : '';
-
-
-
-      // Obtener estado normalizado para el filtro desde los datos del servidor
-
-      const serverDataForUnit = servers?.find(s => s.id === sid);
-
-      const estadoAttr = serverDataForUnit ? normalizeEstado(serverDataForUnit.estado || serverDataForUnit.activo || '') : 'activo';
-      const srvParity = (isServer && visualServerOrderByUnit[i] >= 0) ? (visualServerOrderByUnit[i] % 2 === 0 ? 'server-even' : 'server-odd') : '';
-
-
-
-      units.push(`
-
-      <div class="rack-unit ${isServer ? 'active' : 'inactive'} ${isFirstUnitOfServer ? 'server-top' : ''} ${srvParity}" ${tooltip} ${dataAttrs} ${draggableAttr} ${serverNameAttr} data-position="${totalUnits - i}" data-estado="${estadoAttr}">
-
-        <div class="unit-panel">
-
-          <div class="unit-led ${statusColor}"></div>
-
-          <div class="unit-label">${String(isReversedRack ? (i + 1) : (totalUnits - i)).padStart(2, '0')}</div>
-
-          <div class="unit-led ${statusColor}"></div>
-
-        </div>
-
-      </div>
-
-    `);
-
-    }
-
-
-
-    if (!withLabels) {
-
-      return `<div class="rack-units-inner">${units.join('')}</div>`;
-
-    }
-
-
-
-    // Generar superposición de etiquetas a la derecha (una por servidor)
-
-    let labels = '';
-
-    try {
-
-      let uIndex = 0;
-
-      while (uIndex < totalUnits) {
-
-        if (occupiedUnits[uIndex] && (uIndex === 0 || serverIds[uIndex] !== serverIds[uIndex - 1])) {
-
-          const ip = serverIPs[uIndex] || '';
-
-          const hn = serverHNs[uIndex] || '';
-
-          const sid = serverIds[uIndex] ? encodeURIComponent(serverIds[uIndex]) : '';
-
-          const showIp = fmt(ip || '—');
-
-          const showHn = fmt(hn || '—');
-          const span = Math.max(1, Number(serverSpanByUnit[uIndex] || 1));
-
-          // Guardar el índice de inicio del servidor (se usará en JS para calcular posición dinámica)
-
-          labels += `<div class="server-label" data-unit-index="${uIndex}" data-unit-span="${span}" data-view="server" data-id="${sid}"><span class="ip">${showIp}</span><span class="sep">·</span><span class="hn">${showHn}</span></div>`;
-
-          uIndex++;
-
-        } else {
-
-          uIndex++;
-
-        }
-
-      }
-
-    } catch (_) { }
-
-
-
-    return `<div class="rack-units-inner">${units.join('')}</div><div class="rack-labels">${labels}</div>`;
 
   }
 
@@ -3370,77 +3079,68 @@ document.addEventListener('DOMContentLoaded', function () {
 
     virtualState.currentRackName = rack.name;
 
-
+    const itemServidor = (s) => {
+      const crit = normalizeEstado(s.estado || s.activo || '');
+      const mon = ESTADOS_MONITOREO[claveMonitoreo(estadosMonitoreo.get(String(s.id)))];
+      const estadoHtml = isVirtuales
+        ? fmt(s.estado)
+        : `<span class="gab-crit gab-crit--${crit.replace('_', '-')}" aria-hidden="true"></span>${escapeHtml(CRITICIDADES[crit].texto)}`;
+      const ledHtml = isVirtuales ? ''
+        : `<div class="server-led-linea"><span class="gab-led gab-led--${mon.clase}" data-led-id="${escapeHtml(String(s.id))}" aria-hidden="true"></span>Monitoreo: <span data-led-texto="${escapeHtml(String(s.id))}">${escapeHtml(mon.texto)}</span></div>`;
+      return `
+          <div class="server-item" draggable="true" title="IP: ${fmt(s.ip)}&#10;Hostname: ${fmt(s.nombre || s.hostname)}&#10;Arrastrar para mover a otro rack">
+            <div class="server-info u-flex-1 u-puntero" data-view="server" data-id="${encodeURIComponent(s.id)}">
+              <div class="server-name">${fmt(s.nombre || s.hostname)}</div>
+              <div class="server-ip">${fmt(s.ip)}</div>
+              <div class="server-model">${fmt(s.marca)} ${fmt(s.modelo)}</div>
+              ${ledHtml}
+            </div>
+            <div class="server-status ${statusClass(s.estado)}">
+              ${estadoHtml}
+            </div>
+            <div class="u-fila-gap-5">
+              <button class="server-btn-edit" data-server-id="${encodeURIComponent(s.id)}" title="Editar servidor" aria-label="Editar servidor"><span class="ic ic-lapiz ic-solo" aria-hidden="true"></span></button>
+              <button class="server-btn-delete" data-server-id="${encodeURIComponent(s.id)}" data-server-name="${encodeURIComponent(s.hostname || s.nombre || '')}" title="Eliminar servidor" aria-label="Eliminar servidor"><span class="ic ic-basura ic-solo" aria-hidden="true"></span></button>
+            </div>
+          </div>`;
+    };
+    const listaHtml = `<div class="rack-servers-list">${rack.servers.map(itemServidor).join('')}</div>`;
+    // Físicos: el rack dibujado como gabinete (cada servidor en su U) junto a la lista del inventario
+    let cuerpoHtml = listaHtml;
+    let ocupacionHtml = '';
+    if (!isVirtuales) {
+      const gab = construirGabineteHtml({
+        nombreRack: rack.name,
+        servidores: rack.servers,
+        estados: estadosMonitoreo,
+        grande: true,
+        detalle: true,
+        numeracionAscendente: rackNumeradoDesdeArriba(rack.name), // solo el Rack 1: 1 arriba → 42 abajo
+      });
+      ocupacionHtml = ` · ${gab.ocupadas}/42U ocupadas · ${gab.libres}U libres`;
+      cuerpoHtml = `<div class="rack-detail__cuerpo">
+        <div class="rack-detail__gab">${gab.html}</div>
+        <div>${construirAvisoSinUbicarHtml(gab.sinUbicar, estadosMonitoreo)}${listaHtml}${construirLeyendaHtml()}</div>
+      </div>`;
+    }
 
     app.innerHTML = `
-
     <div class="scrollable">
-
     ${renderErrorBlock(DATA.meta?.error)}
-
-    <div class="rack-detail">
-
+    <div class="rack-detail ${isVirtuales ? '' : 'rack-detail--gab'}" data-rack-name="${encodeURIComponent(rack.name)}">
       <div class="rack-detail-header">
-
         <h2>${fmt(rack.name)}</h2>
-
-        <div class="muted">${rack.servers.length} servidores</div>
-
+        <div class="muted">${rack.servers.length} servidores${ocupacionHtml}</div>
         <div class="u-fila-gap-10">
-
-          ${isVirtuales ? `<button id="btnAddVMToHost" class="home-btn btn-color-verde" title="Agregar VM a este host">➕ Agregar VM</button>` : ''}
-
-          <button id="btnDeleteRack" class="home-btn btn-color-rojo" title="Eliminar rack">🗑️ Eliminar Rack</button>
-
-          <button id="btnBackRackDetail" class="back-btn">← Volver</button>
-
+          ${isVirtuales ? `<button id="btnAddVMToHost" class="home-btn btn-color-verde" title="Agregar VM a este host"><span class="ic ic-plus" aria-hidden="true"></span>Agregar VM</button>` : ''}
+          <button id="btnDeleteRack" class="home-btn btn-color-rojo" title="Eliminar rack"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar Rack</button>
+          <button id="btnBackRackDetail" class="back-btn"><span class="ic ic-atras" aria-hidden="true"></span>Volver</button>
         </div>
-
       </div>
-
-      <div class="rack-servers-list">
-
-        ${rack.servers.map(s => `
-
-          <div class="server-item" draggable="true" title="IP: ${fmt(s.ip)}&#10;Hostname: ${fmt(s.nombre || s.hostname)}&#10;Arrastrar para mover a otro rack">
-
-            <div class="server-info u-flex-1 u-puntero" data-view="server" data-id="${encodeURIComponent(s.id)}">
-
-              <div class="server-name">${fmt(s.nombre || s.hostname)}</div>
-
-              <div class="server-ip">${fmt(s.ip)}</div>
-
-              <div class="server-model">${fmt(s.marca)} ${fmt(s.modelo)}</div>
-
-            </div>
-
-            <div class="server-status ${statusClass(s.estado)}">
-
-              ${fmt(s.estado)}
-
-            </div>
-
-            <div class="u-fila-gap-5">
-
-              <button class="server-btn-edit" data-server-id="${encodeURIComponent(s.id)}" title="Editar servidor">✏️</button>
-
-              <button class="server-btn-delete" data-server-id="${encodeURIComponent(s.id)}" data-server-name="${encodeURIComponent(s.hostname || s.nombre || '')}" title="Eliminar servidor">🗑️</button>
-
-            </div>
-
-          </div>
-
-        `).join('')}
-
-      </div>
-
+      ${cuerpoHtml}
     </div>
-
     </div>
-
   `;
-
-
 
     // Agregar event listeners para los botones de editar y eliminar
 
@@ -3649,12 +3349,20 @@ document.addEventListener('DOMContentLoaded', function () {
   function serverCard(s) {
 
     const header = `<h3>${fmt(s.nombre || s.hostname)} <span class="muted">(${fmt(s.ip)})</span></h3>`;
+    let indicadores = '';
+    if (!isVirtuales) {
+      // Criticidad de inventario y LED de monitoreo (mismos símbolos que el rack)
+      const crit = normalizeEstado(s.estado || s.activo || '');
+      const mon = ESTADOS_MONITOREO[claveMonitoreo(estadosMonitoreo.get(String(s.id)))];
+      indicadores = `<div class="ficha-indicadores"><span><span class="gab-crit gab-crit--${crit.replace('_', '-')}" aria-hidden="true"></span>Criticidad: ${escapeHtml(CRITICIDADES[crit].texto)}</span><span><span class="gab-led gab-led--${mon.clase}" data-led-id="${escapeHtml(String(s.id))}" aria-hidden="true"></span>Monitoreo: <span data-led-texto="${escapeHtml(String(s.id))}">${escapeHtml(mon.texto)}</span></span></div>`;
+    }
 
     return `
 
     <div class="card" data-view="server" data-id="${encodeURIComponent(s.id)}">
 
       ${header}
+      ${indicadores}
 
       <div class="kv">
 
@@ -3736,21 +3444,21 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const crudButtons = `
 
-    <button class="home-btn btn-color-azul u-ml-10" id="btnEditServer">✏️ Editar</button>
+    <button class="home-btn btn-color-azul u-ml-10" id="btnEditServer"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
 
-    <button class="home-btn btn-color-rojo-oscuro u-ml-10" id="btnDeleteServer">🗑️ Eliminar</button>
+    <button class="home-btn btn-color-rojo-oscuro u-ml-10" id="btnDeleteServer"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
 
   `;
 
 
 
-    const back = `<div class="u-fila-derecha"><button class="back-btn" id="btnBackView">← Volver</button>${crudButtons}</div>`;
+    const back = `<div class="u-fila-derecha"><button class="back-btn" id="btnBackView"><span class="ic ic-atras" aria-hidden="true"></span>Volver</button>${crudButtons}</div>`;
 
     app.innerHTML = `<div class="scrollable">${renderErrorBlock(DATA.meta?.error)}${back}${serverCard(s)}</div>`;
 
     document.getElementById('btnBackView')?.addEventListener('click', () => {
 
-      if (history.length > 1) history.back(); else location.hash = '';
+      if (navegacionesInternas > 0) history.back(); else location.hash = '';
 
     });
 
@@ -3852,14 +3560,47 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (view === 'rack') {
 
-      return renderRackByParams({ idx: params.get('idx'), name: params.get('name') });
+      renderRackByParams({ idx: params.get('idx'), name: params.get('name') });
+      return ejecutarAccionInventario(params);
 
     }
 
-    if (view === 'server') return renderServer(params.get('id'));
+    if (view === 'server') {
+      renderServer(params.get('id'));
+      return ejecutarAccionInventario(params);
+    }
 
     renderHome();
 
+  }
+
+  /**
+   * Accesos directos por URL: abren el MISMO formulario de
+   * alta/edición de esta página. `#view=server&id=N&accion=editar` edita el servidor;
+   * `#view=rack&name=R&accion=agregar&posicion=P` abre el alta con el rack y la posición U.
+   * La acción se consume una sola vez (se quita del hash) para que un refresco no la repita.
+   */
+  async function ejecutarAccionInventario(params) {
+    const accion = params.get('accion');
+    if (!accion) return;
+    const limpio = new URLSearchParams(params);
+    limpio.delete('accion');
+    limpio.delete('posicion');
+    history.replaceState(null, '', `${location.pathname}${location.search}#${limpio.toString()}`);
+    if (isReadOnlyUser()) { showReadOnlyToast(); return; }
+    const gestor = window.serverManager;
+    if (!gestor) return;
+    if (accion === 'editar' && params.get('id')) {
+      // Mismo objeto que usa el botón Editar de la ficha (con todos sus campos)
+      const servidor = (DATA.servers || []).find((x) => String(x.id) === String(params.get('id')));
+      await gestor.openServerModalForEdit(servidor || params.get('id'));
+    } else if (accion === 'agregar' && params.get('name')) {
+      await gestor.openServerModal(params.get('name'));
+      const posicion = Number(params.get('posicion'));
+      const campo = document.getElementById('serverPosition');
+      // El enlace trae la U interna; el formulario muestra el número que se ve en ese rack
+      if (campo && Number.isInteger(posicion) && posicion >= 1 && posicion <= 42) campo.value = String(rackNumeradoDesdeArriba(params.get('name')) ? 43 - posicion : posicion);
+    }
   }
 
 
@@ -3882,9 +3623,22 @@ document.addEventListener('DOMContentLoaded', function () {
         return;
       }
 
-      const clusterTrigger = e.target.closest('[data-cluster-key]');
+      // Editar / eliminar un servidor virtual desde su tarjeta (en cualquier vista)
+      const accionVm = e.target.closest('.vm-accion');
+      if (accionVm) {
+        e.preventDefault();
+        e.stopPropagation();
+        const vmId = decodeURIComponent(accionVm.getAttribute('data-vm-id') || '');
+        if (accionVm.classList.contains('vm-editar')) window.serverManager?.openServerModalForEdit(vmId);
+        else window.serverManager?.deleteServer(vmId, decodeURIComponent(accionVm.getAttribute('data-vm-name') || ''));
+        return;
+      }
 
-      if (clusterTrigger) {
+      const clusterTrigger = e.target.closest('[data-cluster-key]');
+      // Una VM o un host dentro de la tarjeta del clúster abren su propia vista, no la del clúster
+      const vistaInterna = e.target.closest('[data-view]');
+
+      if (clusterTrigger && !(vistaInterna && clusterTrigger.contains(vistaInterna))) {
 
         e.preventDefault();
 
@@ -3970,17 +3724,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
   btnInicio?.addEventListener('click', async () => {
 
-    // Volver al inicio de la vista y forzar recarga en el servidor
+    // Volver a la vista general y volver a consultar los datos (y el estado de monitoreo)
 
     location.hash = '';
-
-    try {
-
-      const type = getServerType();
-
-      await fetch(`/api/reload?type=${type}`, { method: 'POST' });
-
-    } catch (_) { }
 
     await fetchData();
 
@@ -4105,6 +3851,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (newUpdatedAt) lastUpdatedAt = newUpdatedAt;
 
     route();
+    cargarEstadosMonitoreo();
 
     // Re-aplicar el modo solo lectura a los botones recién renderizados
     disableReadOnlyActions();
@@ -4171,7 +3918,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-  window.addEventListener('hashchange', route);
+  // Cuenta las navegaciones dentro de la página: “Volver” solo usa el historial si hubo alguna
+  let navegacionesInternas = 0;
+  window.addEventListener('hashchange', () => { navegacionesInternas += 1; route(); });
 
   // Primero se confirma el rol (fail-closed) y luego se renderizan las vistas
   sesionLista.finally(() => fetchData());
@@ -4188,7 +3937,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-  btnInicio?.addEventListener('click', fetchData);
 
 
 
@@ -4217,8 +3965,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const modal = document.getElementById('rackModal');
 
-    const modalBody = document.getElementById('rackModalBody');
-
     const modalClose = document.getElementById('rackModalClose');
 
     const search = document.getElementById('searchServers');
@@ -4227,107 +3973,54 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-    // Simulación de métricas por servidor (cache por id)
-
-    function getMetricsFor(server) {
-
-      const id = server?.id ?? server;
-
-      if (state.metricsCache.has(id)) return state.metricsCache.get(id);
-
-      // Random pero estable por id
-
-      const seed = Number(String(id).replace(/\D/g, '')) || Math.floor(Math.random() * 10000);
-
-      function rnd(min, max, s) { return Math.floor((Math.sin(s) * 10000 % 1 + 1) / 2 * (max - min + 1)) + min; }
-
-      const cpu = rnd(10, 95, seed + 1);
-
-      const ram = rnd(20, 90, seed + 2);
-
-      const disk = rnd(20, 90, seed + 3);
-
-      const temp = rnd(35, 75, seed + 4);
-
-      const uptimeDays = rnd(1, 60, seed + 5);
-
-      const uptimeHours = rnd(0, 23, seed + 6);
-
-      const m = { cpu, ram, disk, temp, uptime: `${uptimeDays} días ${uptimeHours} horas` };
-
-      state.metricsCache.set(id, m);
-
-      return m;
-
-    }
-
-
-
-    // Tooltip sobre unidades (usamos delegación si tuvieran data)
-
+    // Tooltip sobre el gabinete: servidor (nombre, IP, U, criticidad, monitoreo) o U libre
     if (registrarGlobales) document.addEventListener('mousemove', (e) => {
-
-      const unit = e.target.closest('.rack-unit');
-
       if (!tooltip) return;
-
-      if (!unit) { tooltip.classList.remove('show'); return; }
-
-      const title = unit.getAttribute('title') || '';
-
-      // Intentar extraer info de servidor si tenemos racks en memoria
-
-      let name = title || 'Servidor';
-
-      let number = unit.querySelector('.unit-label')?.textContent?.trim() || '';
-
-      const statusCls = unit.classList.contains('active') ? 'Running 🟢' : 'Stopped 🔴';
-
-      // Solo mostrar info básica del servidor (sin métricas inventadas)
-
-      tooltip.innerHTML = `
-
-      <div class="title">${fmt(name)}</div>
-
-      <div class="row"><span class="badge">#${fmt(number)}</span><span>${statusCls}</span></div>
-
-    `;
-
+      const unidad = e.target.closest('.gab-srv, .gab-libre');
+      if (!unidad) { tooltip.classList.remove('show'); return; }
+      if (unidad.classList.contains('gab-libre')) {
+        tooltip.innerHTML = `<div class="gab-tip"><div class="title">U${escapeHtml(unidad.getAttribute('data-position') || '')} libre</div><div class="gab-tip__fila">Suelta aquí un servidor para moverlo</div></div>`;
+      } else {
+        const id = decodeURIComponent(unidad.getAttribute('data-server-id') || '');
+        const crit = unidad.getAttribute('data-estado') || 'no_critico';
+        const mon = ESTADOS_MONITOREO[claveMonitoreo(estadosMonitoreo.get(id))];
+        tooltip.innerHTML = `<div class="gab-tip">
+          <div class="title">${escapeHtml(decodeURIComponent(unidad.getAttribute('data-server-name') || ''))}</div>
+          <div class="gab-tip__fila">IP: ${escapeHtml(unidad.getAttribute('data-ip') || '—')} · ${escapeHtml(unidad.getAttribute('data-u') || '')}</div>
+          <div class="gab-tip__fila"><span class="gab-crit gab-crit--${escapeHtml(crit.replace('_', '-'))}"></span>${escapeHtml(CRITICIDADES[crit]?.texto || '')}</div>
+          <div class="gab-tip__fila"><span class="gab-led gab-led--${mon.clase}"></span>Monitoreo: ${escapeHtml(mon.texto)}</div>
+        </div>`;
+      }
       tooltip.style.left = `${e.clientX}px`;
-
       tooltip.style.top = `${e.clientY}px`;
-
       tooltip.classList.add('show');
-
     }, { passive: true });
 
-
-
-    // Click en rack: navegar a detalle nativo (igual que virtuales)
-
-    document.querySelectorAll('.rack').forEach(rackEl => {
-
+    // Clic en la tarjeta de un rack (fuera de un servidor): abre la vista del rack
+    document.querySelectorAll('.gab-card').forEach(rackEl => {
       // Cada rack se conecta una sola vez aunque se vuelva a renderizar
       if (rackEl.dataset.uxBound === '1') return;
       rackEl.dataset.uxBound = '1';
-
-      rackEl.addEventListener('click', () => {
-
+      rackEl.addEventListener('click', (e) => {
+        if (e.target.closest('[data-view="server"], .gab-aviso')) return; // ficha del servidor o aviso desplegable
         if (isReadOnlyUser()) {
           showReadOnlyToast();
           return;
         }
-
-        const name = rackEl.getAttribute('data-name') || rackEl.querySelector('.rack-content h2')?.textContent || '';
-
+        const name = rackEl.getAttribute('data-name') || '';
         const idx = rackEl.getAttribute('data-idx');
-
         const idxPart = idx != null ? `&idx=${idx}` : '';
-
         if (name) location.hash = `view=rack&name=${name}${idxPart}`;
-
       });
+    });
 
+    // Teclado: Enter/Espacio sobre un servidor del gabinete abre su ficha
+    if (registrarGlobales) document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const srv = e.target.closest?.('.gab-srv');
+      if (!srv) return;
+      e.preventDefault();
+      srv.click();
     });
 
     // Cierre modal (compatibilidad)
@@ -4365,25 +4058,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
     });
 
-    // Edición de host virtual sin onclick inline
-    if (registrarGlobales) document.addEventListener('click', (e) => {
-      const btn = e.target.closest('.btn-edit-host');
-      if (!btn) return;
-
-      if (isReadOnlyUser()) {
-        e.preventDefault();
-        e.stopPropagation();
-        showReadOnlyToast();
-        return;
-      }
-
-      e.stopPropagation();
-      const id = Number(btn.getAttribute('data-host-id'));
-      const encodedName = btn.getAttribute('data-host-name') || '';
-      if (!Number.isInteger(id) || id <= 0) return;
-
-      window.openRackModalForEdit({ id, name: decodeURIComponent(encodedName) });
-    });
 
 
 
@@ -4396,7 +4070,7 @@ document.addEventListener('DOMContentLoaded', function () {
       const racks = DATA.racks || [];
 
       overview.innerHTML = `
-      ${construirResumenRacksHtml(racks)}
+      ${construirResumenRacksHtml(racks, { servidoresSinRack: (DATA.servers || []).filter((s) => s.rackId == null || s.rackId === '') })}
     `;
 
     }
@@ -4404,34 +4078,17 @@ document.addEventListener('DOMContentLoaded', function () {
     function applySearchFilter() {
       const q = (search?.value || '').toLowerCase().trim();
       const f = filter?.value || 'all';
-
-      document.querySelectorAll('.rack-unit').forEach((u) => {
-        const num = u.querySelector('.unit-label')?.textContent?.trim() || '';
-        const name = (u.getAttribute('title') || '').toLowerCase();
-        const isServer = u.classList.contains('active');
-        const estado = u.getAttribute('data-estado') || 'activo';
-
+      document.querySelectorAll('.gab-srv').forEach((u) => {
+        const estado = u.getAttribute('data-estado') || 'no_critico';
         let match = true;
-        if (q) match = name.includes(q) || num.includes(q);
-        if (isServer && f !== 'all') {
-          if (f === 'no_critico') {
-            match = match && estado !== 'critico' && estado !== 'mantenimiento';
-          } else {
-            match = match && estado === f;
-          }
+        if (q) match = (u.getAttribute('data-buscar') || '').includes(q);
+        if (f !== 'all') {
+          match = match && (f === 'no_critico' ? (estado !== 'critico' && estado !== 'mantenimiento') : estado === f);
         }
-
-        if (f !== 'all' && isServer) {
-          u.classList.toggle('dim', !match);
-          u.classList.toggle('match', match);
-        } else if (q) {
-          u.classList.toggle('match', match);
-          u.classList.toggle('dim', !match);
-        } else {
-          u.classList.remove('match', 'dim');
-        }
+        const activo = !!q || f !== 'all';
+        u.classList.toggle('match', activo && match);
+        u.classList.toggle('dim', activo && !match);
       });
-
     }
 
     renderOverview();
@@ -4442,32 +4099,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (registrarGlobales) filter?.addEventListener('change', applySearchFilter);
 
 
-
-    // Scroll horizontal con rueda del mouse en el grid de racks
-
-    try {
-
-      const grid = document.querySelector('.rack-grid');
-
-      if (grid && grid.dataset.wheelUxBound !== '1') {
-
-        grid.dataset.wheelUxBound = '1';
-
-        grid.addEventListener('wheel', (ev) => {
-
-          if (Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
-
-            grid.scrollLeft += ev.deltaY;
-
-            ev.preventDefault();
-
-          }
-
-        }, { passive: false });
-
-      }
-
-    } catch (_) { }
 
   };
 

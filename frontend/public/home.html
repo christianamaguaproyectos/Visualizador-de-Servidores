@@ -6,13 +6,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Centro de Datos - Diagrama de Servidores</title>
   <link rel="stylesheet" href="/fonts/fonts.css" />
+  <link rel="stylesheet" href="/css/tokens.css" />
   <link rel="stylesheet" href="/home-styles.css" />
-  <link rel="stylesheet" href="/nav-styles.css" />
-  <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
   <link rel="stylesheet" href="/css/estilos-sin-inline.css" />
+  <link rel="stylesheet" href="/css/ui-system.css" />
+  <link rel="stylesheet" href="/nav-styles.css" />
+  <link rel="stylesheet" href="/css/toast.css" data-toast-css />
+  <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
 </head>
 
-<body>
+<body class="ui-plataforma">
   <div class="home-bg-glow home-bg-glow-1" aria-hidden="true"></div>
   <div class="home-bg-glow home-bg-glow-2" aria-hidden="true"></div>
   <div class="home-container">
@@ -85,6 +88,18 @@
           </div>
           <div class="card-button card-button-monitoring">Acceder</div>
         </div>
+
+        <div class="server-type-card impacto-card" data-nav-target="/impacto" role="button" tabindex="0">
+          <div class="card-icon">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path d="M12 3l9 16H3z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
+              <path d="M12 10v4M12 17h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </div>
+          <h2>Monitoreo de servicios y servidores</h2>
+          <p>Centro de datos en 3D con todos los servidores físicos y virtuales, qué hace cada uno, qué le pasa a cada servicio si cae y reporte de caídas en Excel.</p>
+          <div class="card-button card-button-impacto">Acceder</div>
+        </div>
       </div>
     </main>
 
@@ -94,6 +109,7 @@
   </div>
   <!-- Debe ir primero: agrega el token CSRF a las peticiones que modifican datos -->
   <script src="/js/csrf.js"></script>
+  <script src="/js/dominios/ui-system/modales.js"></script>
   <script src="/toast.js"></script>
   <script src="/nav.js"></script>
   <script src="/auth.js"></script>

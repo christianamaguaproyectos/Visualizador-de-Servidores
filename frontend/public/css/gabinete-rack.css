@@ -1,0 +1,180 @@
+/*
+ * Gabinete de rack (42U) compartido: Servidores Físicos (/fisicos) y Monitoreo.
+ * Solo estilos del dibujo del rack (clases .gab*); las reglas de cada página van en su propio CSS.
+ * Fila y alto de cada servidor: clases gab-r-N (fila de inicio) y gab-s-N (unidades).
+ */
+
+/* ── Gabinete ────────────────────────────────────────────────────────────────── */
+.gab {
+  --u: 16px; --num: 18px;
+  position: relative; padding: 0 6px; border-radius: 10px 10px 6px 6px;
+  background: linear-gradient(90deg, #1b2538 0, #0d1524 6%, #0d1524 94%, #1b2538 100%);
+  box-shadow: inset 0 0 0 1px #2a3a57, 0 10px 18px rgba(10, 18, 34, .28);
+}
+.gab__techo {
+  height: 22px; margin: 0 -6px; padding: 0 10px; display: flex; align-items: center; justify-content: center;
+  border-radius: 10px 10px 0 0; background: linear-gradient(#273652, #172238); border-bottom: 1px solid #33466b;
+}
+.gab__techo::before, .gab__techo::after { content: ""; flex: 1; height: 6px; border-radius: 3px; background: repeating-linear-gradient(90deg, #0b1220 0 3px, transparent 3px 6px); opacity: .9; }
+.gab__rotulo { padding: 0 8px; font: 700 10px/1 var(--font-family-mono); letter-spacing: .08em; color: var(--rack-texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70%; }
+.gab__cuerpo {
+  display: grid; grid-template-columns: var(--num) minmax(0, 1fr) 8px; grid-template-rows: repeat(42, var(--u));
+  padding: 6px 0; position: relative;
+}
+/* Rieles verticales con perforaciones */
+.gab__cuerpo::before, .gab__cuerpo::after {
+  content: ""; position: absolute; top: 6px; bottom: 6px; width: 6px; pointer-events: none; border-radius: 2px;
+  background: repeating-linear-gradient(#2c3b58 0 calc(var(--u) / 2 - 2px), #0a111e calc(var(--u) / 2 - 2px) calc(var(--u) / 2 + 2px), #2c3b58 calc(var(--u) / 2 + 2px) var(--u));
+}
+.gab__cuerpo::before { left: calc(var(--num) - 7px); }
+.gab__cuerpo::after { right: 1px; }
+.gab__base { display: flex; justify-content: space-between; height: 10px; margin: 0 -6px; padding: 0 12px; background: linear-gradient(#172238, #0b1220); border-radius: 0 0 6px 6px; }
+.gab__base span { width: 18px; height: 5px; margin-top: 10px; border-radius: 0 0 3px 3px; background: #475467; }
+
+.gab-num { grid-column: 1; display: flex; align-items: center; padding-left: 1px; font: 600 8px/1 var(--font-family-mono); color: var(--rack-texto-suave); user-select: none; }
+
+/* Unidad libre: ranura vacía */
+.gab-libre { grid-column: 2; position: relative; margin: 0 2px; border-bottom: 1px solid #16233b; background: linear-gradient(#0f1a2d, #0c1626); }
+.gab-libre__u { display: none; }
+.gab-libre:hover, .gab-libre.drop-target { background: rgba(47, 111, 230, .35); outline: 1px dashed #8fb3ff; outline-offset: -1px; }
+.gab-libre.drop-target .gab-libre__u, .gab--grande .gab-libre:hover .gab-libre__u {
+  display: block; position: absolute; inset: 0; text-align: center; font: 600 9px/var(--u) var(--font-family-mono); color: #dce8ff;
+}
+
+/* Servidor: placa frontal con oreja (criticidad), indicadores, nombre e IP */
+.gab-srv {
+  grid-column: 2; position: relative; display: flex; align-items: stretch; min-width: 0; margin: 1px 0;
+  border-radius: 3px; overflow: hidden; cursor: pointer;
+  background: linear-gradient(180deg, #2a4775 0%, #1e365c 55%, #182c4c 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px #3d6db3, 0 1px 2px rgba(0, 0, 0, .45);
+  color: var(--rack-texto); transition: filter var(--dur-rapida) ease, box-shadow var(--dur-rapida) ease, opacity var(--dur-media) ease;
+}
+.gab-srv:hover { filter: brightness(1.18); }
+.gab-srv:focus-visible { outline: 2px solid #8fb3ff; outline-offset: 1px; }
+.gab-srv__oreja { flex: none; width: 5px; background: var(--color-success-500); box-shadow: inset -1px 0 0 rgba(0, 0, 0, .35); }
+.gab-srv--critico .gab-srv__oreja { background: var(--color-danger-500); }
+.gab-srv--mantenimiento .gab-srv__oreja { background: var(--color-warning-500); }
+.gab-srv--inactivo .gab-srv__oreja { background: var(--color-unknown-500); }
+.gab-srv--inactivo { background: linear-gradient(180deg, #344054, #26303f); box-shadow: inset 0 0 0 1px #4b5567; color: #b6c0d0; }
+.gab-srv--critico { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px #d9534f, 0 1px 2px rgba(0, 0, 0, .45); }
+.gab-srv__cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 6px 0 5px; }
+.gab-srv__linea { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.gab-srv__nombre { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 10.5px/1.1 var(--font-family-sans); letter-spacing: .01em; }
+.gab-srv__ip { flex: none; margin-left: auto; font: 600 9px/1.1 var(--font-family-mono); color: #a9c2ea; white-space: nowrap; }
+.gab-srv__extra { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 9.5px; color: var(--rack-texto-suave); padding-left: 28px; }
+.gab-srv__extra .gab-srv__ip { margin-left: 0; }
+.gab-srv__extra-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gab-srv .gab-crit { box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+/* Bahías de disco decorativas en equipos de 2U o más */
+.gab-srv__bahias { display: none; }
+.gab-srv--multi .gab-srv__bahias {
+  display: block; flex: none; width: 18px; margin: 3px 3px 3px 0; border-radius: 2px; opacity: .8;
+  background: repeating-linear-gradient(90deg, #0d1828 0 5px, #34507d 5px 6px);
+}
+.gab-srv--cont { opacity: .92; }
+.gab-srv.dragging { opacity: .45; outline: 2px dashed #8fb3ff; }
+.gab-srv.drop-target { box-shadow: 0 0 0 2px #8fb3ff, 0 0 12px rgba(143, 179, 255, .6); }
+.gab-srv.dim { opacity: .22; filter: grayscale(.6); }
+.gab-srv.match { box-shadow: 0 0 0 2px #fde047, 0 0 12px rgba(253, 224, 71, .7); z-index: 1; }
+
+/* En la tarjeta, la etiqueta de criticidad de los equipos de 1U cede su espacio al nombre */
+.gab:not(.gab--grande) .gab-srv--1u .gab-chip { display: none; }
+
+/* ── Gabinete grande (vista de un rack) ──────────────────────────────────────── */
+.gab--grande { --u: 24px; --num: 28px; padding: 0 12px; }
+.gab--grande .gab__techo { height: 30px; margin: 0 -12px; }
+.gab--grande .gab__rotulo { font-size: 12px; }
+.gab--grande .gab__base { margin: 0 -12px; }
+.gab--grande .gab-num { font-size: 10px; }
+.gab--grande .gab-srv__nombre { font-size: 12.5px; }
+.gab--grande .gab-srv__ip { font-size: 11px; }
+.gab--grande .gab-srv__extra { font-size: 10.5px; padding-left: 32px; }
+.gab--grande .gab-srv__ip { font-size: 11px; }
+.gab--grande .gab-crit, .gab--grande .gab-led { width: 10px; height: 10px; }
+.gab--grande .gab-chip { font-size: 9px; line-height: 15px; }
+.gab--grande .gab-srv--multi .gab-srv__bahias { width: 44px; }
+/* ── Fila (gab-r-N) y alto en unidades (gab-s-N) ─────────────────────────────── */
+.gab-r-1 { grid-row-start: 1; } .gab-r-2 { grid-row-start: 2; } .gab-r-3 { grid-row-start: 3; } .gab-r-4 { grid-row-start: 4; } .gab-r-5 { grid-row-start: 5; } .gab-r-6 { grid-row-start: 6; }
+.gab-r-7 { grid-row-start: 7; } .gab-r-8 { grid-row-start: 8; } .gab-r-9 { grid-row-start: 9; } .gab-r-10 { grid-row-start: 10; } .gab-r-11 { grid-row-start: 11; } .gab-r-12 { grid-row-start: 12; }
+.gab-r-13 { grid-row-start: 13; } .gab-r-14 { grid-row-start: 14; } .gab-r-15 { grid-row-start: 15; } .gab-r-16 { grid-row-start: 16; } .gab-r-17 { grid-row-start: 17; } .gab-r-18 { grid-row-start: 18; }
+.gab-r-19 { grid-row-start: 19; } .gab-r-20 { grid-row-start: 20; } .gab-r-21 { grid-row-start: 21; } .gab-r-22 { grid-row-start: 22; } .gab-r-23 { grid-row-start: 23; } .gab-r-24 { grid-row-start: 24; }
+.gab-r-25 { grid-row-start: 25; } .gab-r-26 { grid-row-start: 26; } .gab-r-27 { grid-row-start: 27; } .gab-r-28 { grid-row-start: 28; } .gab-r-29 { grid-row-start: 29; } .gab-r-30 { grid-row-start: 30; }
+.gab-r-31 { grid-row-start: 31; } .gab-r-32 { grid-row-start: 32; } .gab-r-33 { grid-row-start: 33; } .gab-r-34 { grid-row-start: 34; } .gab-r-35 { grid-row-start: 35; } .gab-r-36 { grid-row-start: 36; }
+.gab-r-37 { grid-row-start: 37; } .gab-r-38 { grid-row-start: 38; } .gab-r-39 { grid-row-start: 39; } .gab-r-40 { grid-row-start: 40; } .gab-r-41 { grid-row-start: 41; } .gab-r-42 { grid-row-start: 42; }
+.gab-s-1 { grid-row-end: span 1; } .gab-s-2 { grid-row-end: span 2; } .gab-s-3 { grid-row-end: span 3; } .gab-s-4 { grid-row-end: span 4; } .gab-s-5 { grid-row-end: span 5; } .gab-s-6 { grid-row-end: span 6; }
+.gab-s-7 { grid-row-end: span 7; } .gab-s-8 { grid-row-end: span 8; } .gab-s-9 { grid-row-end: span 9; } .gab-s-10 { grid-row-end: span 10; } .gab-s-11 { grid-row-end: span 11; } .gab-s-12 { grid-row-end: span 12; }
+.gab-s-13 { grid-row-end: span 13; } .gab-s-14 { grid-row-end: span 14; } .gab-s-15 { grid-row-end: span 15; } .gab-s-16 { grid-row-end: span 16; } .gab-s-17 { grid-row-end: span 17; } .gab-s-18 { grid-row-end: span 18; }
+.gab-s-19 { grid-row-end: span 19; } .gab-s-20 { grid-row-end: span 20; } .gab-s-21 { grid-row-end: span 21; } .gab-s-22 { grid-row-end: span 22; } .gab-s-23 { grid-row-end: span 23; } .gab-s-24 { grid-row-end: span 24; }
+.gab-s-25 { grid-row-end: span 25; } .gab-s-26 { grid-row-end: span 26; } .gab-s-27 { grid-row-end: span 27; } .gab-s-28 { grid-row-end: span 28; } .gab-s-29 { grid-row-end: span 29; } .gab-s-30 { grid-row-end: span 30; }
+.gab-s-31 { grid-row-end: span 31; } .gab-s-32 { grid-row-end: span 32; } .gab-s-33 { grid-row-end: span 33; } .gab-s-34 { grid-row-end: span 34; } .gab-s-35 { grid-row-end: span 35; } .gab-s-36 { grid-row-end: span 36; }
+.gab-s-37 { grid-row-end: span 37; } .gab-s-38 { grid-row-end: span 38; } .gab-s-39 { grid-row-end: span 39; } .gab-s-40 { grid-row-end: span 40; } .gab-s-41 { grid-row-end: span 41; } .gab-s-42 { grid-row-end: span 42; }
+
+/* Ancho de la barra de ocupación (pasos de 5 %) */
+.gab-ancho-0 { width: 0%; } .gab-ancho-5 { width: 5%; } .gab-ancho-10 { width: 10%; } .gab-ancho-15 { width: 15%; } .gab-ancho-20 { width: 20%; } .gab-ancho-25 { width: 25%; }
+.gab-ancho-30 { width: 30%; } .gab-ancho-35 { width: 35%; } .gab-ancho-40 { width: 40%; } .gab-ancho-45 { width: 45%; } .gab-ancho-50 { width: 50%; } .gab-ancho-55 { width: 55%; }
+.gab-ancho-60 { width: 60%; } .gab-ancho-65 { width: 65%; } .gab-ancho-70 { width: 70%; } .gab-ancho-75 { width: 75%; } .gab-ancho-80 { width: 80%; } .gab-ancho-85 { width: 85%; }
+.gab-ancho-90 { width: 90%; } .gab-ancho-95 { width: 95%; } .gab-ancho-100 { width: 100%; } 
+.gab:not(.gab--grande) { --u: 15px; --num: 20px; }
+/* ── Aspecto más realista (solo CSS estático: degradados, sin animaciones ni imágenes) ── */
+/* Placa frontal metálica (grafito) con brillo superior y sombra inferior */
+.gab-srv {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .10) 0, rgba(255, 255, 255, 0) 30%, rgba(0, 0, 0, .25) 100%),
+    linear-gradient(90deg, #2b333f 0%, #343e4c 50%, #2b333f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .5), inset 0 0 0 1px #4a5668, 0 1px 2px rgba(0, 0, 0, .5);
+  padding-right: 9px;
+}
+.gab-srv--critico { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .5), inset 0 0 0 1px #d9534f, 0 1px 2px rgba(0, 0, 0, .5); }
+/* Oreja izquierda: conserva el color de criticidad y lleva sus tornillos */
+.gab-srv__oreja {
+  width: 7px;
+  background-image: radial-gradient(circle at 50% 4px, #d0d5dd 0 1.3px, #475467 1.4px 2px, transparent 2.1px),
+                    radial-gradient(circle at 50% calc(100% - 4px), #d0d5dd 0 1.3px, #475467 1.4px 2px, transparent 2.1px);
+}
+/* Oreja derecha metálica con tornillos */
+.gab-srv::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 7px; pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 4px, #d0d5dd 0 1.3px, #475467 1.4px 2px, transparent 2.1px),
+    radial-gradient(circle at 50% calc(100% - 4px), #d0d5dd 0 1.3px, #475467 1.4px 2px, transparent 2.1px),
+    linear-gradient(90deg, #4a5668, #3a4453);
+  box-shadow: inset 1px 0 0 rgba(0, 0, 0, .4);
+}
+/* Rejilla de ventilación en equipos de 1U */
+.gab-srv--1u .gab-srv__bahias {
+  display: block; flex: none; width: 22px; margin: 4px 3px 4px 0; border-radius: 1px; opacity: .9;
+  background: repeating-linear-gradient(90deg, #11161d 0 2px, #4a5668 2px 3px);
+}
+/* Bahías de disco: ranuras con su luz verde */
+.gab-srv--multi .gab-srv__bahias {
+  width: 24px; opacity: 1; border-radius: 2px; box-shadow: inset 0 0 0 1px #11161d;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 5px, #11161d 5px 6px),
+    repeating-linear-gradient(180deg, transparent 0 3px, rgba(18, 183, 106, .85) 3px 4px, transparent 4px 100%),
+    linear-gradient(180deg, #3a4453, #252c36);
+  background-size: 6px 100%, 6px 100%, 100% 100%;
+  background-position: 0 0, 4px 0, 0 0;
+  background-repeat: repeat-x, repeat-x, no-repeat;
+}
+.gab--grande .gab-srv--multi .gab-srv__bahias { width: 48px; }
+.gab--grande .gab-srv--1u .gab-srv__bahias { width: 36px; }
+.gab-srv__ip { color: #b8c4d6; }
+/* Espacio vacío: tapa ciega con una línea central, como un panel de relleno */
+.gab-libre {
+  background:
+    linear-gradient(180deg, transparent calc(50% - .5px), rgba(255, 255, 255, .04) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)),
+    linear-gradient(#121b2a, #0d1522);
+}
+
+/* ── Críticos sin rojo: el equipo funciona (verde) y solo lleva una marca discreta de «Crítico» ──
+   Rojo se reservaba para algo que parece apagado; aquí «crítico» es solo su importancia. */
+.gab-crit--critico { background: var(--color-success-500); box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px #818cf8; }
+.gab .gab-crit--critico, .gab-srv .gab-crit { box-shadow: 0 0 0 1.5px #1d232c, 0 0 0 2.5px #a5b4fc; }
+.gab .gab-crit--no-critico, .gab .gab-crit--mantenimiento { box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
+.gab-srv--critico .gab-srv__oreja { background-color: var(--color-success-500); }
+.gab-srv--critico { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .5), inset 0 0 0 1px #4a5668, 0 1px 2px rgba(0, 0, 0, .5); }
+/* Etiqueta: contorno fino índigo, sin relleno fuerte */
+.gab-chip--critico, .gab-chip:not(.gab-chip--mantenimiento):not(.gab-chip--inactivo) {
+  background: rgba(129, 140, 248, .14); color: #c7d2fe; box-shadow: inset 0 0 0 1px rgba(165, 180, 252, .55);
+  font-weight: 600; letter-spacing: .06em; border-radius: 999px; padding: 0 6px;
+}
