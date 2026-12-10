@@ -256,6 +256,56 @@ class ImpactoService {
     }, LECTURA_CONSISTENTE);
   }
 
+  // ── Registro de simulaciones (reporte de caídas) ──────────────────────────
+
+  /**
+   * Registra la simulación de la caída de un servidor y todo lo que cae con ella:
+   * el propio servidor (SIMULADO), sus VMs (HOST), lo que arrastra en sus servicios (ARRASTRE)
+   * y los servidores de un servicio que deja de funcionar (SERVICIO).
+   * @returns {Promise<{ id: string, caidos: number }>}
+   */
+  async registrarSimulacion(serverId, autor) {
+    return withTransaction(async (client) => {
+      const datos = await leerTodo(client);
+      if (!datos.servidores.some((s) => s.id === String(serverId))) throw new NotFoundError('Servidor');
+      const r = resultado([String(serverId)], datos);
+      const caidas = new Map();
+      for (const c of r.servidoresCaidos) {
+        const reason = c.id === String(serverId) ? 'SIMULADO' : c.motivo === 'HOST' ? 'HOST' : 'ARRASTRE';
+        caidas.set(c.id, { reason, causedBy: reason === 'SIMULADO' ? null : c.por });
+      }
+      for (const sv of r.servicios) {
+        for (const c of sv.componentesCaidos) {
+          if (!caidas.has(String(c.serverId))) caidas.set(String(c.serverId), { reason: 'ARRASTRE', causedBy: c.caida.por });
+        }
+        if (sv.estado !== 'NO_FUNCIONA') continue;
+        const servicio = datos.servicios.find((x) => x.id === sv.serviceId);
+        for (const c of servicio?.components || []) {
+          if (!caidas.has(String(c.serverId))) caidas.set(String(c.serverId), { reason: 'SERVICIO', causedBy: String(serverId) });
+        }
+      }
+      const { rows: [sim] } = await client.query(
+        'INSERT INTO inventory.simulations (server_id, created_by) VALUES ($1, $2) RETURNING id::text AS id',
+        [serverId, autor]);
+      const ids = [...caidas.keys()];
+      await client.query(`
+        INSERT INTO inventory.simulation_falls (simulation_id, server_id, reason, caused_by)
+        SELECT $1, x.id, x.reason, x.caused_by
+        FROM unnest($2::bigint[], $3::varchar[], $4::bigint[]) AS x(id, reason, caused_by)`,
+      [sim.id, ids, ids.map((k) => caidas.get(k).reason), ids.map((k) => caidas.get(k).causedBy)]);
+      return { id: sim.id, caidos: ids.length };
+    }).catch((err) => { throw traducirErrorPg(err, 'simulación'); });
+  }
+
+  /** Marca el fin de una simulación (al quitarla). Si ya terminó, no cambia nada. */
+  async finalizarSimulacion(id) {
+    return withClient(async (client) => {
+      const { rowCount } = await client.query('SELECT 1 FROM inventory.simulations WHERE id = $1', [id]);
+      if (!rowCount) throw new NotFoundError('Simulación');
+      await client.query('UPDATE inventory.simulations SET ended_at = NOW() WHERE id = $1 AND ended_at IS NULL', [id]);
+    });
+  }
+
   // ── Servicios ──────────────────────────
 
   async crearServicio(datos, autor) {

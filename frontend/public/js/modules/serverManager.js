@@ -9,6 +9,13 @@
 
 import { confirmAction } from '/js/dominios/ui-system/modalConfirm.js';
 import { esCancelacionPorSalida } from '/js/dominios/ui-system/salidaPagina.js';
+import { rackNumeradoDesdeArriba } from '/js/dominios/hosts/gabineteRack.js';
+
+/**
+ * La posición del formulario usa la misma numeración que se ve en el rack. El Rack 1 se numera
+ * 1 arriba → 42 abajo: su número en pantalla es 43 − rack_position (y al revés); los demás, igual.
+ */
+const posicionEnPantalla = (rack, pos) => (pos && rackNumeradoDesdeArriba(rack) ? 43 - pos : pos);
 
 const $ = (id) => document.getElementById(id);
 
@@ -221,7 +228,7 @@ class ServerManager {
     setVal('serverNombre', server.nombre);
     setVal('serverRack', server.rack || server.rack_norm || server.rackNorm);
     setVal('serverUnits', server.rack_units || server.rackUnits || 2);
-    setVal('serverPosition', server.rack_position ?? server.rackPosition);
+    setVal('serverPosition', posicionEnPantalla(server.rack || server.rack_norm || server.rackNorm, Number(server.rack_position ?? server.rackPosition) || null));
     setVal('serverIP', server.ip);
     setVal('serverHostname', server.hostname);
     setVal('serverUsuario', server.usuario);
@@ -311,7 +318,7 @@ class ServerManager {
       rack_norm: getVal('serverRack') || '',
       rack_raw: getVal('serverRack') || '',
       rack_units: parseInt(getVal('serverUnits'), 10) || 2,
-      rack_position: posicion ? parseInt(posicion, 10) : null,
+      rack_position: posicion ? posicionEnPantalla(getVal('serverRack'), parseInt(posicion, 10)) : null,
       ip: getVal('serverIP'),
       hostname: getVal('serverHostname'),
       usuario: getVal('serverUsuario'),

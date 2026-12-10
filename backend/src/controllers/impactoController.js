@@ -5,8 +5,9 @@
  */
 
 import impactoService from '../services/impactoService.js';
+import { CONTENT_TYPE_XLSX, libroReporte } from '../services/reporteCaidasService.js';
 import {
-  parseComponenteCambios, parseComponenteNuevo, parseId, parseListaIds,
+  exigirObjeto, parseComponenteCambios, parseComponenteNuevo, parseFiltroReporte, parseId, parseListaIds,
   parseServicioCambios, parseServicioNuevo, usuarioSesion,
 } from '../dtos/impactoDto.js';
 import { ValidationError } from '../middleware/errorHandler.js';
@@ -36,6 +37,30 @@ class ImpactoController {
     const ids = parseListaIds(req.query.ids);
     if (!ids.length) throw new ValidationError('Indique al menos un servidor en ids');
     res.json(await impactoService.simular(ids));
+  });
+
+  /** POST /api/impacto/simulaciones { serverId } — registra una simulación de caída (para el reporte) */
+  registrarSimulacion = manejar(async (req, res) => {
+    exigirObjeto(req.body);
+    const r = await impactoService.registrarSimulacion(parseId(req.body.serverId, 'serverId'), usuarioSesion(req));
+    res.status(201).json({ simulation: r });
+  });
+
+  /** PUT /api/impacto/simulaciones/:id/fin — la simulación se quitó */
+  finalizarSimulacion = manejar(async (req, res) => {
+    await impactoService.finalizarSimulacion(parseId(req.params.id));
+    res.status(204).end();
+  });
+
+  /** GET /api/impacto/reporte-caidas?desde&hasta&tipo&origen — Excel de caídas reales y simuladas (con detalles técnicos) */
+  reporteCaidas = manejar(async (req, res) => {
+    const filtro = parseFiltroReporte(req.query);
+    const buffer = await libroReporte(filtro);
+    const dia = (d) => new Date(d.getTime() - 5 * 3600000).toISOString().slice(0, 10); // fecha de Ecuador
+    res.setHeader('Content-Type', CONTENT_TYPE_XLSX);
+    res.setHeader('Content-Disposition', `attachment; filename="reporte_caidas${filtro.origen === 'todos' ? '' : filtro.origen === 'real' ? '_reales' : '_simulaciones'}_${dia(filtro.desde)}_a_${dia(new Date(filtro.hasta - 1))}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
   });
 
   crearServicio = manejar(async (req, res) => {

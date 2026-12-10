@@ -160,7 +160,7 @@
 ### 🏗️ Arquitectura y Diseño
 1. [ARQUITECTURA.md](./ARQUITECTURA.md) → Documento completo
 2. [COMPARACION.md](./COMPARACION.md) → Ejemplos visuales
-3. [GUIA-USUARIO.md](./GUIA-USUARIO.md#impacto-de-servicios) → Impacto de servicios (qué pasa con cada servicio si cae un servidor)
+3. [GUIA-USUARIO.md](./GUIA-USUARIO.md#monitoreo-de-servicios-y-servidores) → Monitoreo de servicios y servidores (centro de datos 3D, qué pasa con cada servicio si cae un servidor, reporte de caídas)
 4. [API-REST.md](./API-REST.md) → Referencia de endpoints (incluye Impacto de servicios)
 
 ### 🔄 Migración

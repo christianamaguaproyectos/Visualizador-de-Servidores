@@ -14,6 +14,10 @@ const impactoRouter = express.Router();
 impactoRouter.get('/', c.panorama);
 impactoRouter.get('/servidores', c.servidores);
 impactoRouter.get('/simular', c.simular);
+impactoRouter.get('/reporte-caidas', c.reporteCaidas);
+// Registro de simulaciones: cualquier usuario con sesión puede simular (+ CSRF global)
+impactoRouter.post('/simulaciones', c.registrarSimulacion);
+impactoRouter.put('/simulaciones/:id/fin', c.finalizarSimulacion);
 
 impactoRouter.post('/servicios', requireAdmin, c.crearServicio);
 impactoRouter.put('/servicios/:id', requireAdmin, c.editarServicio);

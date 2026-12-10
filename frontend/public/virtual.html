@@ -26,14 +26,18 @@
       <p class="header-subtitle">Gestión de VMs y contenedores con inventario y estado operativo consolidado</p>
       <span id="updatedAt" class="header-updated"></span>
     </div>
-    <div class="header-search">
-      <input id="searchVMs" type="search" class="ic-campo-buscar" placeholder="Buscar VM o host..." />
+    <div class="header-search" hidden>
+      <div class="buscador-vm">
+        <input id="searchVMs" type="search" class="ic-campo-buscar" placeholder="Buscar VM…" autocomplete="off"
+          role="combobox" aria-autocomplete="list" aria-controls="vmSugerencias" aria-expanded="false" aria-label="Buscar servidor virtual en esta vista" />
+        <ul id="vmSugerencias" class="vm-sugerencias" role="listbox" aria-label="Sugerencias" hidden></ul>
+      </div>
       <select id="filterVMStatus"
         class="filtro-campo-virtual">
-        <option value="all">Todos los estados</option>
+        <option value="all">Todos</option>
         <option value="critico">Críticos</option>
         <option value="no_critico">No Críticos</option>
-        <option value="mantenimiento">En Mantenimiento</option>
+        <option value="mantenimiento">Mantenimiento</option>
       </select>
     </div>
     <div class="header-actions">

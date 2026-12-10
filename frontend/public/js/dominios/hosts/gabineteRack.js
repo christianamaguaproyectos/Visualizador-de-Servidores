@@ -47,6 +47,11 @@ export function normalizarCriticidad(estado, activo) {
   return 'no_critico';
 }
 
+/** Solo el Rack 1 se numera 1 arriba → 42 abajo; los demás, 42 arriba → 1 abajo */
+export function rackNumeradoDesdeArriba(nombre) {
+  return /^rack\s*1$/i.test(String(nombre || '').trim());
+}
+
 /** Clave de ESTADOS_MONITOREO para un estado recibido de la API (o sin monitoreo) */
 export function claveMonitoreo(estado) {
   const e = String(estado || '').toUpperCase();

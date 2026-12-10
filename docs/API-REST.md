@@ -424,6 +424,25 @@ GET /api/impacto/servidores
 ```
 Devuelve `{ "servers": [...] }` con el mismo formato que `servers` del panorama. Lo usan Servidores Físicos y Virtuales para los LED de estado.
 
+### 📊 Reporte de caídas (Excel)
+
+```http
+GET /api/impacto/reporte-caidas?desde=2026-11-01&hasta=2026-11-30&tipo=todos&origen=todos
+```
+Descarga un `.xlsx` con las caídas reales de Monitoreo (`monitoring.incidents`) y las simulaciones registradas (`inventory.simulations`) del periodo, cruzadas con el inventario y con los servicios; siempre con las columnas técnicas. Cualquier usuario con sesión.
+- `desde` / `hasta`: `AAAA-MM-DD` (días completos en hora de Ecuador; por defecto el día de hoy; máximo 366).
+- `tipo`: `todos` (por defecto), `fisicos` o `virtuales`.
+- `origen`: `todos` (por defecto), `real` o `simulacion`.
+- Errores: fecha inválida, periodo invertido o mayor a 366 días, `tipo` u `origen` desconocidos → 400; sin sesión → 401.
+
+### 🧪 Registro de simulaciones
+
+```http
+POST /api/impacto/simulaciones          { "serverId": "12" }  → 201 { "simulation": { "id": "5", "caidos": 22 } }
+PUT  /api/impacto/simulaciones/:id/fin                         → 204
+```
+Cualquier usuario con sesión (más CSRF). Registra la simulación de la caída de un servidor y cada servidor que cae con ella (`SIMULADO`, `HOST`, `ARRASTRE`, `SERVICIO`); `fin` guarda la hora en que se quitó. Servidor inexistente → 404; sin `serverId` → 400.
+
 ### ➕ Servicios (Solo Admin)
 
 ```http

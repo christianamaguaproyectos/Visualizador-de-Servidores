@@ -147,3 +147,36 @@ export function parseListaIds(valor, campo = 'ids') {
 export function usuarioSesion(req) {
   return limpiarTexto(req.session?.user?.username || 'system', { campo: 'usuario', max: 500 })?.slice(0, LIMITES.usuario) || 'system';
 }
+
+/** Fecha «AAAA-MM-DD» del calendario (válida de verdad, p. ej. no 2026-02-30) */
+function parseFechaDia(valor, campo) {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) throw new ValidationError(`${campo} debe tener el formato AAAA-MM-DD`);
+  const [a, m, d] = valor.split('-').map(Number);
+  const f = new Date(Date.UTC(a, m - 1, d));
+  if (f.getUTCFullYear() !== a || f.getUTCMonth() !== m - 1 || f.getUTCDate() !== d) throw new ValidationError(`${campo} no es una fecha válida`);
+  return { a, m, d };
+}
+
+/** Medianoche de Ecuador (UTC−5, sin horario de verano) de un día del calendario */
+const medianocheEcuador = ({ a, m, d }) => new Date(Date.UTC(a, m - 1, d, 5));
+
+/**
+ * Filtro del reporte de caídas: ?desde=AAAA-MM-DD&hasta=AAAA-MM-DD&tipo=todos|fisicos|virtuales
+ *   &origen=todos|real|simulacion
+ * Por defecto, el día de hoy. «hasta» incluye ese día completo. Máximo 366 días.
+ */
+export function parseFiltroReporte(query = {}) {
+  const hoy = new Date(Date.now() - 5 * 3600 * 1000); // día actual en Ecuador
+  const dia = (f) => ({ a: f.getUTCFullYear(), m: f.getUTCMonth() + 1, d: f.getUTCDate() });
+  const hastaDia = query.hasta ? parseFechaDia(query.hasta, 'hasta') : dia(hoy);
+  const desdeDia = query.desde ? parseFechaDia(query.desde, 'desde') : hastaDia;
+  const desde = medianocheEcuador(desdeDia);
+  const hasta = new Date(medianocheEcuador(hastaDia).getTime() + 86400000);
+  if (hasta <= desde) throw new ValidationError('«desde» debe ser anterior o igual a «hasta»');
+  if ((hasta - desde) / 86400000 > 366) throw new ValidationError('El periodo del reporte admite como máximo 366 días');
+  const tipo = query.tipo === undefined || query.tipo === '' ? 'todos' : query.tipo;
+  if (!['todos', 'fisicos', 'virtuales'].includes(tipo)) throw new ValidationError('tipo debe ser todos, fisicos o virtuales');
+  const origen = query.origen === undefined || query.origen === '' ? 'todos' : query.origen;
+  if (!['todos', 'real', 'simulacion'].includes(origen)) throw new ValidationError('origen debe ser todos, real o simulacion');
+  return { desde, hasta, tipo, origen };
+}

@@ -296,9 +296,10 @@ router.get('/:id', async (req, res) => {
         SELECT 
           COUNT(*) FILTER (WHERE status = 'ok') AS ok_count,
           COUNT(*) FILTER (WHERE status != 'ok') AS fail_count,
-          AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL) AS avg_latency,
+          -- Latencias > 60 s no son mediciones reales (el timeout es de segundos): se excluyen del promedio
+          AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL AND latency_ms <= 60000) AS avg_latency,
           MIN(latency_ms) AS min_latency,
-          MAX(latency_ms) AS max_latency
+          MAX(latency_ms) FILTER (WHERE latency_ms <= 60000) AS max_latency
         FROM check_runs
         WHERE host_id = $1 AND time > NOW() - INTERVAL '24 hours'
       `, [id]);

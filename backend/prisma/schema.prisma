@@ -196,6 +196,35 @@ model ServiceComponentFall {
   @@schema("inventory")
 }
 
+/// Simulación de caída registrada (para el reporte de caídas en Excel)
+model Simulation {
+  id        BigInt    @id @default(autoincrement())
+  serverId  BigInt    @map("server_id")
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz
+  createdBy String?   @map("created_by") @db.VarChar(120)
+
+  falls SimulationFall[]
+
+  @@index([startedAt], map: "idx_simulations_started")
+  @@map("simulations")
+  @@schema("inventory")
+}
+
+/// Servidor que cae en una simulación y por qué (SIMULADO, HOST, ARRASTRE, SERVICIO)
+model SimulationFall {
+  simulationId BigInt  @map("simulation_id")
+  serverId     BigInt  @map("server_id")
+  reason       String  @db.VarChar(20)
+  causedBy     BigInt? @map("caused_by")
+
+  simulation Simulation @relation(fields: [simulationId], references: [id], onDelete: Cascade)
+
+  @@id([simulationId, serverId])
+  @@map("simulation_falls")
+  @@schema("inventory")
+}
+
 
 // ─────────────────────────────────────────────
 //  USERS SCHEMA

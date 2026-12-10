@@ -145,6 +145,90 @@ describe('Impacto de servicios (integración)', { skip: omitir || false }, () =>
     assert.equal((await admin.api('PUT', `/api/impacto/componentes/${nodo1}`, { body: { alsoFails: [] } })).data.component.alsoFails.length, 0);
   });
 
+  test('reporte de caídas en Excel: caída real cruzada con el inventario y el servicio', async () => {
+    // Una caída de IMP-BDD (VM, «Base de datos» de ERP Prueba) de 10 minutos, ya recuperada
+    await sql(`INSERT INTO monitoring.incidents (host_id, severity, state, opened_at, last_event_at, closed_at, summary)
+               SELECT id, 'critical', 'resolved', NOW() - INTERVAL '20 minutes', NOW() - INTERVAL '10 minutes', NOW() - INTERVAL '10 minutes', 'IMP-BDD - Host caído'
+               FROM monitoring.hosts WHERE host(ip) = '198.51.100.23' ORDER BY id LIMIT 1`);
+    const pedir = (q, cookie = lector.cookie) => fetch(`${app.base}/api/impacto/reporte-caidas${q}`, { headers: cookie ? { cookie } : {}, redirect: 'manual' });
+    assert.equal((await pedir('', '')).status, 401, 'sin sesión');
+    assert.equal((await pedir('?desde=2026-02-30')).status, 400, 'fecha inválida');
+    assert.equal((await pedir('?tipo=otro')).status, 400, 'tipo inválido');
+
+    const leer = async (q) => {
+      const res = await pedir(q);
+      assert.equal(res.status, 200);
+      assert.match(res.headers.get('content-type'), /spreadsheetml/);
+      const { default: ExcelJS } = await import('exceljs');
+      const libro = new ExcelJS.Workbook();
+      await libro.xlsx.load(Buffer.from(await res.arrayBuffer()));
+      const hoja = libro.getWorksheet('Caídas');
+      const titulos = hoja.getRow(4).values.slice(1);
+      const filas = [];
+      hoja.eachRow((fila, n) => { if (n > 4) filas.push(Object.fromEntries(titulos.map((t, i) => [t, fila.getCell(i + 1).value]))); });
+      return { titulos, filas, resumen: libro.getWorksheet('Resumen') };
+    };
+    const { titulos, filas, resumen } = await leer('?tipo=virtuales');
+    const fila = filas.find((x) => x.Servidor === 'IMP-BDD');
+    assert.ok(fila, 'la caída aparece en el reporte');
+    assert.equal(fila.Tipo, 'Virtual');
+    assert.equal(fila['Función (a qué se dedica)'], 'Base de datos');
+    assert.equal(fila['Servicio afectado'], 'ERP Prueba');
+    assert.equal(fila['Efecto en el servicio'], 'ERP Prueba: Deja de funcionar');
+    assert.equal(fila.Estado, 'Recuperado');
+    assert.equal(fila['Duración'], '10 min');
+    assert.ok(titulos.includes('Sistema operativo'), 'siempre con detalles técnicos');
+    assert.ok(resumen, 'hoja de resumen');
+    const soloFisicos = await leer('?tipo=fisicos');
+    assert.ok(!soloFisicos.filas.some((x) => x.Servidor === 'IMP-BDD'), 'el filtro por tipo la excluye');
+  });
+
+  test('simulaciones registradas: entran al reporte con origen «Simulación» y se filtran', async () => {
+    // Cualquier usuario con sesión puede simular; se registra quién y cuándo
+    const r = await lector.api('POST', '/api/impacto/simulaciones', { body: { serverId: S.host } });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    assert.ok(r.data.simulation.caidos >= 2, 'cae el host y su VM');
+    assert.equal((await lector.api('POST', '/api/impacto/simulaciones', { body: { serverId: '999999999' } })).status, 404);
+    assert.equal((await lector.api('POST', '/api/impacto/simulaciones', { body: {} })).status, 400);
+    const anonimo = clienteHttp(app.base);
+    assert.equal((await anonimo.api('POST', '/api/impacto/simulaciones', { body: { serverId: S.host } })).status, 401);
+
+    const { default: ExcelJS } = await import('exceljs');
+    const leer = async (q) => {
+      const res = await fetch(`${app.base}/api/impacto/reporte-caidas${q}`, { headers: { cookie: lector.cookie } });
+      assert.equal(res.status, 200);
+      const libro = new ExcelJS.Workbook();
+      await libro.xlsx.load(Buffer.from(await res.arrayBuffer()));
+      const hoja = libro.getWorksheet('Caídas');
+      const titulos = hoja.getRow(4).values.slice(1);
+      const filas = [];
+      hoja.eachRow((fila, n) => { if (n > 4) filas.push(Object.fromEntries(titulos.map((t, i) => [t, fila.getCell(i + 1).value]))); });
+      return filas;
+    };
+    let sims = (await leer('?origen=simulacion')).filter((x) => x.Servidor === 'IMP-HOST' || x.Servidor === 'IMP-BDD');
+    const host = sims.find((x) => x.Servidor === 'IMP-HOST');
+    const vm = sims.find((x) => x.Servidor === 'IMP-BDD');
+    assert.equal(host.Origen, 'Simulación');
+    assert.equal(host['Detalle / motivo'], 'Caída simulada de este servidor');
+    assert.equal(host.Estado, 'Simulación activa');
+    assert.equal(vm['Detalle / motivo'], 'Cae con su host IMP-HOST');
+    assert.equal(vm['Servicio afectado'], 'ERP Prueba');
+
+    // Al quitarla se registra el fin; quitarla dos veces no falla
+    assert.equal((await lector.api('PUT', `/api/impacto/simulaciones/${r.data.simulation.id}/fin`, { body: {} })).status, 204);
+    assert.equal((await lector.api('PUT', `/api/impacto/simulaciones/${r.data.simulation.id}/fin`, { body: {} })).status, 204);
+    assert.equal((await lector.api('PUT', '/api/impacto/simulaciones/999999999/fin', { body: {} })).status, 404);
+    sims = await leer('?origen=simulacion');
+    assert.equal(sims.find((x) => x.Servidor === 'IMP-HOST').Estado, 'Simulación terminada');
+
+    // Filtro por origen: las reales no incluyen simulaciones y viceversa
+    assert.ok((await leer('?origen=real')).every((x) => x.Origen === 'Caída real'));
+    assert.ok(sims.every((x) => x.Origen === 'Simulación'));
+    const todas = await leer('');
+    assert.ok(todas.some((x) => x.Origen === 'Caída real') && todas.some((x) => x.Origen === 'Simulación'));
+    assert.equal((await lector.api('GET', '/api/impacto/reporte-caidas?origen=otro')).status, 400);
+  });
+
   test('editar y quitar', async () => {
     const r = await admin.api('GET', '/api/impacto');
     const c = r.data.services.find((x) => x.id === servicio).components.find((x) => x.serverId === S.bdd);

@@ -106,7 +106,8 @@ router.get('/dashboard', async (req, res) => {
           COUNT(*) FILTER (WHERE status = 'ok') AS ok_count,
           COUNT(*) FILTER (WHERE status = 'fail') AS fail_count,
           COUNT(*) FILTER (WHERE status = 'timeout') AS timeout_count,
-          AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL) AS avg_latency
+          -- Latencias > 60 s no son mediciones reales (el timeout es de segundos): se excluyen del promedio
+          AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL AND latency_ms <= 60000) AS avg_latency
         FROM check_runs
         WHERE time > NOW() - INTERVAL '2 hours'
       `);

@@ -291,10 +291,15 @@ function updateKPIs(data) {
   document.getElementById('kpiDegraded').textContent = summary?.DEGRADED ?? 0;
   document.getElementById('kpiMaintenance').textContent = summary?.MAINTENANCE ?? 0;
   document.getElementById('kpiIncidents').textContent = activeIncidents?.length ?? 0;
-  document.getElementById('kpiLatency').textContent = recentMetrics?.avg_latency
-    ? `${recentMetrics.avg_latency}ms`
-    : '—';
+  document.getElementById('kpiLatency').textContent = formatearLatencia(recentMetrics?.avg_latency);
 
+}
+
+/** Latencia legible: «85 ms» o, desde un segundo, «1,2 s» */
+function formatearLatencia(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '—';
+  return n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} s`;
 }
 
 function renderActiveIncidents(incidents) {
@@ -392,7 +397,6 @@ function renderTrendChart(hourlyTrend) {
   const maxVal = Math.max(...hourlyTrend.map(h => h.ok + h.fail), 1);
 
   const bars = hourlyTrend.slice(-12).map(h => {
-    const total = h.ok + h.fail;
     const okHeight = (h.ok / maxVal) * 100;
     const failHeight = (h.fail / maxVal) * 100;
     const hour = new Date(h.hour).getHours();
@@ -466,7 +470,7 @@ function renderHosts(hosts) {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const hostId = decodeURIComponent(btn.dataset.hostId || '');
-      const hostName = hosts.find(h => h.id == hostId)?.name || 'este host';
+      const hostName = hosts.find(h => String(h.id) === hostId)?.name || 'este host';
 
       const confirmed = await confirmActionTracked('delete_host', {
         title: 'Eliminar host',
@@ -720,7 +724,7 @@ async function cargarResumenHost(contenedor) {
             <div class="stat-label">Fallidos (24h)</div>
           </div>
           <div class="stat">
-            <div class="stat-value">${stats24h?.avg_latency ? Math.round(stats24h.avg_latency) + 'ms' : '—'}</div>
+            <div class="stat-value">${formatearLatencia(stats24h?.avg_latency)}</div>
             <div class="stat-label">Latencia Prom.</div>
           </div>
         </div>
@@ -907,7 +911,7 @@ async function showIncidentModal(incidentId) {
     return;
   }
 
-  const { incident, events, checkRuns } = data;
+  const { incident, events } = data;
   title.textContent = `Incidente #${incident.id}`;
 
   body.innerHTML = `
@@ -956,10 +960,6 @@ async function showIncidentModal(incidentId) {
       </div>
     </div>
   `;
-}
-
-function closeModals() {
-  document.querySelectorAll('.modal.show').forEach(cerrarModal);
 }
 
 // Check Form

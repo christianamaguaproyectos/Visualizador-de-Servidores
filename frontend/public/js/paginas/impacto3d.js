@@ -8,10 +8,18 @@
  * Los arcos delante del rack son «si cae, también se caen»; las líneas punteadas del suelo unen
  * el mismo servidor cuando está en varios servicios.
  *
+ * Cada rack lleva arriba un switch y cada equipo un cable de red hasta él por el canal lateral:
+ * representan que los equipos forman parte del mismo servicio (no es el cableado físico real).
+ * Si el equipo funciona, por su cable viajan pulsos de luz y sus LED parpadean; si cae, el cable
+ * se pone rojo y los pulsos se cortan; el equipo con caída simulada sale del rack y su cable
+ * queda desconectado. Una baliza arriba del rack parpadea en rojo (servicio caído) o ámbar
+ * (operación degradada). Al costado del pasillo está el equipo central «Red Danec»: de él sale
+ * un cable por la bandeja superior al switch de cada rack (rojo y sin datos si el servicio cae).
+ *
  * Este módulo solo dibuja y avisa de los clics: los datos y los estados los calcula impacto.js
- * (la misma fuente que las tarjetas). Para gastar pocos recursos se dibuja solo cuando algo
- * cambia (cámara, datos, una animación corta); el bucle continuo existe solo mientras hay una
- * caída simulada (el frente azul pulsa) y la pestaña está visible.
+ * (la misma fuente que las tarjetas). Para gastar pocos recursos la animación ambiental va a
+ * ~30 cuadros por segundo y se detiene si la vista no está en pantalla, si la pestaña está
+ * oculta o si el equipo pide «reducir movimiento»; sin ella solo se dibuja cuando algo cambia.
  */
 import * as THREE from '/vendor/three/three.module.js';
 import { OrbitControls } from '/vendor/three/addons/controls/OrbitControls.js';
@@ -24,6 +32,10 @@ export const COLORES = Object.freeze({
 });
 const COLOR_ENLACE = 0x94a3b8;
 const COLOR_COMPARTIDO = 0x84adff;
+// Cable de red por estado del equipo y color del pulso de datos
+const COLOR_CABLE = { ok: 0x2f6fe6, limitado: 0xf79009, caido: 0xf04438, simulado: 0x64748b };
+const COLOR_PULSO = { ok: 0x7dd3fc, limitado: 0xfcd34d };
+const CABLE_RADIO = 0.014;
 
 // Medidas del rack y de cada equipo (unidades de escena)
 const RACK_ANCHO = 1.9;
@@ -83,6 +95,29 @@ function texturaFondo() {
   d.addColorStop(1, '#0b1220');
   g.fillStyle = d;
   g.fillRect(0, 0, 2, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Rótulo del frente del equipo central «Red Danec» */
+function texturaRotulo() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0a1426';
+  g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#38bdf8';
+  g.lineWidth = 6;
+  g.strokeRect(10, 10, 492, 236);
+  g.fillStyle = '#e0f2fe';
+  g.font = 'bold 84px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('RED DANEC', 256, 112);
+  g.fillStyle = '#7dd3fc';
+  g.font = '30px system-ui, sans-serif';
+  g.fillText('Núcleo de red', 256, 190);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -158,27 +193,100 @@ export function crearVista3D(contenedor, eventos) {
   // LED de cada equipo: verde operativo, rojo fuera de servicio, azul simulado
   const matLed = Object.fromEntries(Object.entries(COLORES).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.35) })]));
   const matZocalo = Object.fromEntries(Object.entries(COLORES).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c })]));
+  // Cables, switch, pulsos y baliza (materiales compartidos: se animan una sola vez por cuadro)
+  const matCable = Object.fromEntries(Object.entries(COLOR_CABLE).map(([k, c]) => [k, new THREE.MeshStandardMaterial({
+    color: c, roughness: 0.55, metalness: 0.1, emissive: c, emissiveIntensity: k === 'caido' ? 0.5 : 0.12,
+    transparent: k === 'simulado', opacity: k === 'simulado' ? 0.45 : 1,
+  })]));
+  const matPulso = Object.fromEntries(Object.entries(COLOR_PULSO).map(([k, c]) => [k, new THREE.SpriteMaterial({
+    map: texResplandor, color: c, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+  })]));
+  const matSwitch = new THREE.MeshStandardMaterial({ color: 0x1b2332, roughness: 0.4, metalness: 0.7 });
+  const matPuertoApagado = new THREE.MeshBasicMaterial({ color: 0x334155 });
+  const matBaliza = Object.fromEntries(Object.entries(COLORES).map(([k, c]) => [k, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.9 })]));
+  const matHalo = Object.fromEntries(['caido', 'limitado'].map((k) => [k, new THREE.SpriteMaterial({
+    map: texResplandor, color: COLORES[k], transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0,
+  })]));
+  const texRotulo = texturaRotulo();
+  const matRotulo = new THREE.MeshBasicMaterial({ map: texRotulo });
+  const geoPuerto = new THREE.BoxGeometry(0.05, 0.035, 0.02);
+  const geoBaliza = new THREE.CylinderGeometry(0.07, 0.09, 0.12, 14);
 
   let grupo = new THREE.Group();
   escena.add(grupo);
   let firmaActual = '';
-  let equipos = []; // { chasis, frente, led, serviceId, componentId, etiqueta }
-  let racks = []; // { malla (cuerpo clicable), zocalo, serviceId, centro, alto, etiqueta }
+  let equipos = []; // { chasis, frente, led, led2, cable, curva, pulsos, puerto, estado, serviceId, componentId, etiqueta }
+  let racks = []; // { malla (cuerpo clicable), zocalo, baliza, halo, serviceId, centro, alto, etiqueta }
   let enlaces = []; // { linea, hasta, serviceId }
+  let enlacesRed = []; // cable de cada rack a «Red Danec»: { cable, curva, pulsos, serviceId, estado }
+  let red = null; // { posicion, alto, etiqueta }
   let datos = { servicios: [] };
   let encuadrado = false;
 
-  // ── Dibujo bajo demanda ──
+  // ── Dibujo bajo demanda + animación ambiental liviana ──
+  const reducirMovimiento = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  let enPantalla = true;
   let pendiente = false;
+  let forzar = false;
+  let ultimoCuadro = 0;
   let bucle = false;
   let animacion = null;
-  function pedirDibujo() {
+  const hayAmbiente = () => !reducirMovimiento && enPantalla && !document.hidden && equipos.length > 0;
+  function programar() {
     if (pendiente) return;
     pendiente = true;
     requestAnimationFrame(cuadro);
   }
+  function pedirDibujo() {
+    forzar = true;
+    programar();
+  }
+  /** Pulsos por los cables, parpadeo de LED y de la baliza */
+  function animarAmbiente(t) {
+    const seg = t / 1000;
+    // Enlaces de cada rack a «Red Danec»: los datos van y vienen mientras el servicio funciona
+    for (const l of enlacesRed) {
+      const vivo = l.estado !== 'caido';
+      l.pulsos.forEach((p, i) => {
+        p.visible = vivo;
+        if (!vivo) return;
+        const k = (seg * l.velocidad + l.fase + i / l.pulsos.length) % 1;
+        l.curva.getPointAt(i % 2 ? 1 - k : k, p.position);
+      });
+    }
+    for (const e of equipos) {
+      const vivo = e.estado === 'ok' || e.estado === 'limitado';
+      e.pulsos.forEach((p, i) => {
+        p.visible = vivo;
+        if (!vivo) return;
+        // Uno sube hacia el switch y otro baja hacia el equipo
+        const k = (seg * e.velocidad + e.fase + i * 0.5) % 1;
+        e.curva.getPointAt(i === 0 ? k : 1 - k, p.position);
+      });
+      // Actividad de disco/red: el segundo LED titila; el puerto del switch, igual
+      const activo = vivo && Math.sin(seg * e.ritmo + e.fase * 6.28) > -0.1;
+      e.led2.visible = !vivo || activo;
+      e.puerto.material = vivo ? (activo ? matLed[e.estado] : matPuertoApagado) : (e.estado === 'caido' ? matLed.caido : matPuertoApagado);
+    }
+    const destello = 0.5 + 0.5 * Math.sin(seg * 6);
+    matBaliza.caido.opacity = 0.35 + 0.65 * destello;
+    matBaliza.limitado.opacity = 0.35 + 0.65 * destello;
+    matHalo.caido.opacity = 0.85 * destello;
+    matHalo.limitado.opacity = 0.6 * destello;
+    // El frente de un equipo caído late en rojo despacio
+    matFrente.caido.emissiveIntensity = 0.3 + 0.35 * (0.5 + 0.5 * Math.sin(seg * 2.4));
+  }
   function cuadro(t) {
     pendiente = false;
+    const ambiente = hayAmbiente();
+    // Sin cambios pedidos ni cámara en vuelo: el ambiente se dibuja a ~30 cuadros por segundo
+    if (!forzar && !animacion && t - ultimoCuadro < 33) {
+      if (ambiente || bucle) programar();
+      return;
+    }
+    forzar = false;
+    ultimoCuadro = t;
+    if (ambiente) animarAmbiente(t);
     if (animacion) {
       const k = Math.min(1, (t - animacion.t0) / animacion.ms);
       const e = 1 - (1 - k) ** 3;
@@ -204,7 +312,8 @@ export function crearVista3D(contenedor, eventos) {
     }
     renderer.render(escena, camara);
     moverEtiquetas();
-    if (animacion || moviendo || (bucle && !document.hidden)) pedirDibujo();
+    if (animacion || moviendo) pedirDibujo();
+    else if (ambiente || (bucle && !document.hidden)) programar();
   }
 
   function volarA(pos, obj, ms = 650) {
@@ -222,7 +331,7 @@ export function crearVista3D(contenedor, eventos) {
     grupo = new THREE.Group();
     escena.add(grupo);
     capaEtiquetas.replaceChildren();
-    equipos = []; racks = []; enlaces = [];
+    equipos = []; racks = []; enlaces = []; enlacesRed = []; red = null;
   }
 
   function etiqueta(texto, clase) {
@@ -281,8 +390,22 @@ export function crearVista3D(contenedor, eventos) {
     zocalo.position.set(cx, 0.01, zf + 0.22);
     grupo.add(zocalo);
 
-    const rack = { malla: cuerpo, zocalo, barra, resplandor, serviceId: s.id, centro: new THREE.Vector3(cx, alto / 2, cz), alto, etiqueta: etiqueta(s.name, 'imp3d-etq--servicio') };
+    // Switch arriba del rack (recibe el cable de cada equipo)
+    const ySwitch = alto - 0.3;
+    caja(RACK_ANCHO - 0.34, 0.16, 0.5, matSwitch, cx, ySwitch, zf - 0.3);
+    // Baliza: parpadea si el servicio cae (rojo) o queda degradado (ámbar)
+    const baliza = new THREE.Mesh(geoBaliza, matBaliza.ok);
+    baliza.position.set(cx + RACK_ANCHO / 2 - 0.25, alto + 0.11, cz + RACK_FONDO / 2 - 0.2);
+    grupo.add(baliza);
+    const halo = new THREE.Sprite(matHalo.caido);
+    halo.scale.set(1.1, 1.1, 1);
+    halo.position.copy(baliza.position);
+    halo.visible = false;
+    grupo.add(halo);
+
+    const rack = { malla: cuerpo, zocalo, barra, resplandor, baliza, halo, serviceId: s.id, cx, cz, zf, ySwitch, centro: new THREE.Vector3(cx, alto / 2, cz), alto, etiqueta: etiqueta(s.name, 'imp3d-etq--servicio') };
     racks.push(rack);
+    const m = s.componentes.length;
 
     // Equipos de abajo hacia arriba
     const porComp = new Map();
@@ -297,7 +420,38 @@ export function crearVista3D(contenedor, eventos) {
       const led2 = new THREE.Mesh(geoLed, matLed.ok);
       led2.position.set(cx + RACK_ANCHO / 2 - 0.32, y - 0.05, zf - 0.04);
       grupo.add(chasis, frente, led, led2);
-      const eq = { chasis, frente, led, led2, salida: 0, salidaObjetivo: 0, serviceId: s.id, componentId: c.id, serverId: c.serverId, y, zf, etiqueta: etiqueta(c.nombre, 'imp3d-etq--servidor') };
+
+      // Cable de red: del puerto del equipo al canal lateral, sube y entra a su puerto del switch
+      const xPuerto = cx - 0.6 + (m > 1 ? (1.2 * i) / (m - 1) : 0.6);
+      const xCanal = cx + RACK_ANCHO / 2 - 0.07;
+      const curva = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cx + RACK_ANCHO / 2 - 0.22, y - 0.06, zf - 0.05),
+        new THREE.Vector3(cx + RACK_ANCHO / 2 - 0.16, y - 0.09, zf + 0.06),
+        new THREE.Vector3(xCanal, y - 0.02, zf + 0.05),
+        new THREE.Vector3(xCanal, ySwitch - 0.2, zf + 0.05),
+        new THREE.Vector3((xCanal + xPuerto) / 2, ySwitch - 0.15 - (i % 3) * 0.015, zf + 0.07),
+        new THREE.Vector3(xPuerto, ySwitch - 0.1, zf + 0.04),
+        new THREE.Vector3(xPuerto, ySwitch - 0.03, zf - 0.04),
+      ], false, 'centripetal');
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curva, 48, CABLE_RADIO, 5, false), matCable.ok);
+      cable.userData.propia = true;
+      grupo.add(cable);
+      const puerto = new THREE.Mesh(geoPuerto, matPuertoApagado);
+      puerto.position.set(xPuerto, ySwitch + 0.02, zf - 0.04);
+      grupo.add(puerto);
+      const pulsos = [0, 1].map(() => {
+        const p = new THREE.Sprite(matPulso.ok);
+        p.scale.set(0.2, 0.2, 1);
+        p.visible = false;
+        grupo.add(p);
+        return p;
+      });
+
+      const eq = {
+        chasis, frente, led, led2, cable, curva, puerto, pulsos, estado: 'ok',
+        velocidad: 0.22 + ((i * 37) % 10) / 60, ritmo: 7 + ((i * 53) % 9), fase: ((i * 0.37) + s.componentes.length * 0.11) % 1,
+        salida: 0, salidaObjetivo: 0, serviceId: s.id, componentId: c.id, serverId: c.serverId, y, zf, etiqueta: etiqueta(c.nombre, 'imp3d-etq--servidor'),
+      };
       eq.etiqueta.dataset.servicio = s.name;
       equipos.push(eq);
       porComp.set(c.id, eq);
@@ -323,6 +477,81 @@ export function crearVista3D(contenedor, eventos) {
     }
   }
 
+  /**
+   * Equipo central «Red Danec» al costado del pasillo y un cable por la bandeja superior hasta
+   * el switch de cada rack: todos los servicios salen a la red de la empresa desde ahí.
+   */
+  function construirRed() {
+    if (!racks.length) return;
+    const ALTO = 2.8;
+    const minX = Math.min(...racks.map((r) => r.cx));
+    const zs = racks.map((r) => r.cz);
+    const xr = minX - SEPARACION * 1.45;
+    const zr = (Math.min(...zs) + Math.max(...zs)) / 2;
+    const zfr = zr + RACK_FONDO / 2;
+
+    // Gabinete, rótulo y tarjetas de línea con sus luces
+    caja(1.7, ALTO, RACK_FONDO + 0.1, matMarco, xr, ALTO / 2, zr);
+    const contorno = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.7, ALTO, RACK_FONDO + 0.1)), matArista);
+    contorno.userData.propia = true;
+    contorno.position.set(xr, ALTO / 2, zr);
+    grupo.add(contorno);
+    const rotulo = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.7), matRotulo);
+    rotulo.userData.propia = true;
+    rotulo.position.set(xr, ALTO - 0.55, zfr + 0.06);
+    grupo.add(rotulo);
+    for (let k = 0; k < 4; k++) {
+      const y = 0.45 + k * 0.42;
+      caja(1.45, 0.3, 0.1, matChasis, xr, y, zfr);
+      for (let j = 0; j < 8; j++) {
+        const luz = new THREE.Mesh(geoLed, matLed.ok);
+        luz.position.set(xr - 0.56 + j * 0.16, y + 0.06, zfr + 0.06);
+        grupo.add(luz);
+      }
+    }
+    const brillo = new THREE.Mesh(geoResplandor, new THREE.MeshBasicMaterial({
+      map: texResplandor, color: 0x38bdf8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    brillo.userData.materialPropio = true;
+    brillo.rotation.x = -Math.PI / 2;
+    brillo.position.set(xr, 0.013, zr + 0.3);
+    grupo.add(brillo);
+    red = { etiqueta: etiqueta('Red Danec', 'imp3d-etq--red'), posicion: new THREE.Vector3(xr, ALTO + 0.45, zr) };
+
+    // Bandeja de cables sobre cada fila de racks
+    const yBandeja = Math.max(ALTO + 0.5, ...racks.map((r) => r.alto + 0.7));
+    for (const cz of new Set(zs)) {
+      const maxX = Math.max(...racks.filter((r) => r.cz === cz).map((r) => r.cx));
+      const largo = maxX - xr + 0.6;
+      caja(largo, 0.04, 0.45, matMarco, xr + largo / 2 - 0.3, yBandeja - 0.07, cz);
+    }
+
+    // Un cable por rack: del switch sube a la bandeja y viaja hasta «Red Danec»
+    racks.forEach((r, k) => {
+      const dy = (k % 6) * 0.045;
+      const curva = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(r.cx, r.ySwitch + 0.08, r.zf - 0.3),
+        new THREE.Vector3(r.cx, r.alto + 0.3, r.zf - 0.3),
+        new THREE.Vector3(r.cx, yBandeja - 0.15 + dy, (r.zf - 0.3 + r.cz) / 2),
+        new THREE.Vector3(r.cx - 0.35, yBandeja + dy, r.cz),
+        new THREE.Vector3(xr + 0.9, yBandeja + dy, r.cz),
+        new THREE.Vector3(xr + 0.35, yBandeja - 0.1 + dy * 0.5, (r.cz + zr) / 2),
+        new THREE.Vector3(xr - 0.5 + (k % 8) * 0.14, ALTO + 0.02, zr),
+      ], false, 'centripetal');
+      const cable = new THREE.Mesh(new THREE.TubeGeometry(curva, 90, 0.024, 6, false), matCable.ok);
+      cable.userData.propia = true;
+      grupo.add(cable);
+      const pulsos = [0, 1, 2].map(() => {
+        const p = new THREE.Sprite(matPulso.ok);
+        p.scale.set(0.26, 0.26, 1);
+        p.visible = false;
+        grupo.add(p);
+        return p;
+      });
+      enlacesRed.push({ cable, curva, pulsos, serviceId: r.serviceId, estado: 'ok', velocidad: 0.12 + (k % 4) * 0.02, fase: (k * 0.29) % 1 });
+    });
+  }
+
   function construir() {
     limpiar();
     const servicios = datos.servicios;
@@ -336,6 +565,7 @@ export function crearVista3D(contenedor, eventos) {
       const cz = (fila - (filas - 1) / 2) * -5.5;
       construirRack(s, cx, cz);
     });
+    construirRed();
 
     // Mismo servidor en varios servicios: línea punteada por el piso
     const porServidor = new Map();
@@ -369,6 +599,17 @@ export function crearVista3D(contenedor, eventos) {
       r.resplandor.material.opacity = s.seleccionado ? 0.75 : 0.45;
       r.etiqueta.classList.toggle('es-sel', Boolean(s.seleccionado));
       r.etiqueta.dataset.estado = s.estado;
+      const alerta = s.estado === 'caido' || s.estado === 'limitado';
+      r.baliza.material = matBaliza[s.estado] || matBaliza.ok;
+      r.halo.visible = alerta && !reducirMovimiento;
+      if (alerta) r.halo.material = matHalo[s.estado];
+    }
+    // Enlace a «Red Danec»: rojo y sin datos si el servicio deja de funcionar
+    for (const l of enlacesRed) {
+      const s = porServicio.get(l.serviceId);
+      l.estado = s && matCable[s.estado] ? s.estado : 'ok';
+      l.cable.material = matCable[l.estado];
+      for (const p of l.pulsos) { p.material = matPulso[l.estado] || matPulso.ok; if (l.estado === 'caido') p.visible = false; }
     }
     const estadoComp = new Map();
     for (const s of datos.servicios) for (const c of s.componentes) estadoComp.set(`${s.id}:${c.id}`, c.estado);
@@ -379,6 +620,13 @@ export function crearVista3D(contenedor, eventos) {
       e.salidaObjetivo = estado === 'simulado' ? 0.35 : 0;
       e.led.material = matLed[estado] || matLed.ok;
       e.led2.material = matLed[estado] || matLed.ok;
+      // Cable: rojo si cae, gris desconectado si es el simulado; pulsos solo si funciona
+      e.estado = matCable[estado] ? estado : 'ok';
+      e.cable.material = matCable[e.estado];
+      const vivo = e.estado === 'ok' || e.estado === 'limitado';
+      for (const p of e.pulsos) { p.material = matPulso[e.estado] || matPulso.ok; if (!vivo) p.visible = false; }
+      if (!vivo) { e.led2.visible = true; e.puerto.material = e.estado === 'caido' ? matLed.caido : matPuertoApagado; }
+      else if (reducirMovimiento) e.puerto.material = matLed[e.estado];
       if (estado === 'simulado') haySimulado = true;
       e.etiqueta.dataset.estado = estado;
       e.etiqueta.classList.toggle('es-sel', e.componentId === datos.componenteSel && e.serviceId === datos.servicioSel);
@@ -392,6 +640,7 @@ export function crearVista3D(contenedor, eventos) {
     }
     bucle = haySimulado;
     if (!bucle) matFrente.simulado.emissiveIntensity = 0.45;
+    if (reducirMovimiento) { matBaliza.caido.opacity = 1; matBaliza.limitado.opacity = 1; matFrente.caido.emissiveIntensity = 0.5; }
     pedirDibujo();
   }
 
@@ -408,6 +657,7 @@ export function crearVista3D(contenedor, eventos) {
       if (!fuera) el.style.transform = `${ancla} translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px)`;
     };
     for (const r of racks) colocar(r.etiqueta, p.set(r.centro.x, r.alto + 0.35, r.centro.z), 'translate(-50%, -100%)');
+    if (red) colocar(red.etiqueta, red.posicion, 'translate(-50%, -100%)');
     for (const e of equipos) colocar(e.etiqueta, p.set(e.chasis.position.x + RACK_ANCHO / 2 + 0.1, e.y, e.zf), 'translate(0, -50%)');
   }
 
@@ -454,8 +704,14 @@ export function crearVista3D(contenedor, eventos) {
   };
   const observador = new ResizeObserver(ajustar);
   observador.observe(contenedor);
-  const alVolver = () => { if (!document.hidden && bucle) pedirDibujo(); };
+  const alVolver = () => { if (!document.hidden) pedirDibujo(); };
   document.addEventListener('visibilitychange', alVolver);
+  // Fuera de pantalla (otra pestaña de la página, scroll) la animación ambiental se detiene
+  const vigia = new IntersectionObserver(([entrada]) => {
+    enPantalla = entrada.isIntersecting;
+    if (enPantalla) pedirDibujo();
+  });
+  vigia.observe(contenedor);
   ajustar();
 
   /** Vista general del pasillo */
@@ -497,12 +753,14 @@ export function crearVista3D(contenedor, eventos) {
     },
     destruir() {
       observador.disconnect();
+      vigia.disconnect();
       document.removeEventListener('visibilitychange', alVolver);
       controles.dispose();
       limpiar();
-      [geoChasis, geoFrente, geoLed, geoResplandor, piso.geometry].forEach((g) => g.dispose());
-      [matChasis, matMarco, matArista, piso.material, ...Object.values(matLed), ...Object.values(matFrente), ...Object.values(matZocalo)].forEach((m) => m.dispose());
-      [texFrente, texResplandor, fondo].forEach((t) => t.dispose());
+      [geoChasis, geoFrente, geoLed, geoResplandor, geoPuerto, geoBaliza, piso.geometry].forEach((g) => g.dispose());
+      [matChasis, matMarco, matArista, matSwitch, matPuertoApagado, matRotulo, piso.material, ...Object.values(matLed), ...Object.values(matFrente), ...Object.values(matZocalo),
+        ...Object.values(matCable), ...Object.values(matPulso), ...Object.values(matBaliza), ...Object.values(matHalo)].forEach((m) => m.dispose());
+      [texFrente, texResplandor, texRotulo, fondo].forEach((t) => t.dispose());
       renderer.dispose();
       renderer.domElement.remove();
       capaEtiquetas.remove();

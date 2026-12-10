@@ -141,9 +141,6 @@ html, body { height: 100%; }
 .imp-comp.es-funciona .imp-comp__sim { background: var(--color-success-700, #067647); }
 
 .imp-caen { margin: 0; padding: 0; border: 0; min-width: 0; }
-.imp-caen__lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px 12px; max-height: 220px; overflow-y: auto; }
-.imp-caen__opcion { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 14px; cursor: pointer; }
-.imp-caen__opcion input { width: 18px; height: 18px; }
 
 /* Semaforización */
 .imp-semaforo {
@@ -232,6 +229,8 @@ body.imp3d-abierta { overflow: hidden; }
 .imp3d-etq--servicio { background: rgba(15, 23, 42, .62); backdrop-filter: blur(6px); border-color: rgba(132, 173, 255, .35); letter-spacing: .01em; }
 .imp3d-etq--servicio[data-estado="caido"] { border-color: rgba(240, 68, 56, .8); box-shadow: 0 0 12px rgba(240, 68, 56, .45); }
 .imp3d-etq--servicio[data-estado="limitado"] { border-color: rgba(247, 144, 9, .8); }
+/* Equipo central «Red Danec» */
+.imp3d-etq--red { padding: 5px 12px; border-radius: var(--radius-pill, 999px); background: rgba(8, 47, 73, .78); backdrop-filter: blur(6px); border: 1px solid rgba(56, 189, 248, .7); box-shadow: 0 0 14px rgba(56, 189, 248, .35); color: #e0f2fe; font-size: 13px; font-weight: 700; letter-spacing: .02em; }
 .imp3d-etq--servidor { background: rgba(15, 23, 42, .55); backdrop-filter: blur(4px); border-left: 2px solid #12b76a; }
 .imp3d-etq--servidor[data-estado="caido"] { border-left-color: #f04438; }
 .imp3d-etq--servidor[data-estado="simulado"] { border-left-color: #84adff; }
@@ -242,3 +241,129 @@ body.imp3d-abierta { overflow: hidden; }
   background-image: linear-gradient(45deg, transparent 50%, #e2e8f0 50%), linear-gradient(135deg, #e2e8f0 50%, transparent 50%);
   background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 .imp3d__ir option { background: #0f172a; color: #e2e8f0; }
+
+/* ── Monitoreo de servicios y servidores: cabecera, formularios, centro de datos 3D ── */
+.imp-cabecera__lado { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.imp-cabecera__acciones { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.imp-form__fila { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.imp-form__fila[hidden] { display: none; }
+.imp-check { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 13px; color: var(--color-text-secondary, #475467); }
+.imp-check input { margin-top: 3px; }
+.imp-mon--down .imp-mon__punto { background: var(--estado-down, #f04438); }
+.imp-mon--degraded .imp-mon__punto { background: var(--estado-degraded, #f79009); }
+.imp-mon--maintenance .imp-mon__punto { background: #8b5cf6; }
+
+/* Centro de datos: escena más alta y ficha del servidor al costado */
+.imp3d--centro .imp3d__escena { height: min(78vh, 720px); }
+.imp3d__buscar { min-width: 210px; cursor: text; }
+.imp3d__leyenda {
+  position: absolute; left: 12px; bottom: 36px; display: flex; flex-wrap: wrap; gap: 6px 14px; max-width: calc(100% - 24px);
+  padding: 6px 10px; border-radius: 10px; background: rgba(15, 23, 42, .72); color: #e2e8f0; font-size: 12px; pointer-events: none;
+}
+.imp3d__leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+.imp3d__punto { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.imp3d__punto--ok { background: #12b76a; }
+.imp3d__punto--caido { background: #f04438; }
+.imp3d__punto--simulado { background: #2f6fe6; }
+.imp3d-etq--host { padding: 3px 9px; border-radius: 999px; background: rgba(30, 58, 138, .7); border: 1px solid rgba(125, 211, 252, .45); font-size: 12px; color: #e0f2fe; }
+.imp3d__ficha {
+  position: absolute; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px;
+  background: var(--color-bg-surface, #fff); color: var(--color-text-primary, #101828); box-shadow: 0 16px 40px rgba(0, 0, 0, .35);
+}
+.imp3d__ficha[hidden] { display: none; }
+.imp-ficha__titulo { margin: 6px 0 0; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--color-text-muted, #667085); }
+.imp-ficha__datos { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.imp-ficha__fila { display: contents; }
+.imp-ficha__fila dt { color: var(--color-text-muted, #667085); }
+.imp-ficha__fila dd { margin: 0; overflow-wrap: anywhere; font-weight: 500; }
+.imp-ficha__papeles { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.imp-ficha__servicio { width: auto; padding: 4px 8px; font-size: 13px; }
+@media (max-width: 760px) {
+  .imp3d__ficha { top: auto; height: 55%; }
+  .imp-form__fila { grid-template-columns: 1fr; }
+}
+.imp3d__ficha .imp-comp__acciones { margin-top: 0; flex-wrap: wrap; align-items: center; }
+
+/* ── Sin lista lateral: barra de servicios arriba de la vista 3D ── */
+.imp-pagina.imp-pagina--una { grid-template-columns: minmax(0, 1fr); }
+.imp-barra-servicios { display: flex; justify-content: flex-end; margin: 0 0 10px; }
+.imp-barra-servicios__acciones { margin-left: auto; }
+
+/* Botones de la simulación en 3D */
+.imp3d__btn--peligro { background: #b42318; border-color: #f97066; color: #fff; }
+.imp3d__btn--peligro:hover { background: #912018; border-color: #fda29b; }
+.imp3d__btn[hidden], .imp3d__ir-caidos[hidden] { display: none; }
+.imp3d__ir-caidos {
+  position: absolute; left: 12px; top: 56px; z-index: 2; padding: 8px 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid #f97066; background: rgba(180, 35, 24, .92); color: #fff; font: inherit; font-size: 13px; font-weight: 700;
+  box-shadow: 0 6px 18px rgba(240, 68, 56, .35);
+}
+.imp3d__ir-caidos:hover { background: #912018; }
+.imp3d__ir-caidos:focus-visible { outline: 2px solid #fda29b; outline-offset: 2px; }
+
+/* Servidores elegidos en el formulario de servicio */
+.imp-form__buscar { display: flex; gap: 8px; align-items: center; }
+.imp-form__buscar .imp-input { flex: 1; }
+.imp-elegidos { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.imp-elegido { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--color-border, #e4e7ec); border-radius: 8px; }
+.imp-elegido__nombre { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.imp-elegido__nombre small { font-weight: 400; color: var(--color-text-muted, #667085); }
+.imp-elegido__impacto { width: auto; font-size: 12px; padding: 4px 6px; }
+.imp-elegido .imp3d__cerrar { flex: none; }
+
+/* Centro de datos: sala de oficina clara, la ayuda en texto oscuro */
+.imp3d--centro .imp3d__ayuda { color: rgba(30, 41, 59, .75); }
+.imp-elegido.es-inactivo { opacity: .5; }
+#imp-comp-caen { max-height: 220px; overflow-y: auto; }
+
+/* ── Sugerencias de los buscadores (claras, como en Servidores Virtuales) ── */
+.sug-lista {
+  position: fixed; z-index: 100000; margin: 0; padding: 6px; list-style: none; max-height: 320px; overflow-y: auto;
+  background: var(--color-bg-surface, #fff); border: 1px solid var(--color-border, #e2e8f0); border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .16); font-family: inherit;
+}
+.sug-lista[hidden] { display: none; }
+.sug-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.sug-item[aria-selected="true"], .sug-item:hover { background: var(--color-primary-50, #eff4ff); }
+.sug-nombre { font-weight: 600; font-size: 13px; color: var(--color-text-primary, #101828); }
+.sug-detalle { font-size: 12px; color: var(--color-text-secondary, #475467); }
+.sug-item mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; }
+.sug-vacio { padding: 8px 10px; font-size: 13px; color: var(--color-text-secondary, #475467); }
+
+/* ── Mover una máquina virtual a otra mesa ── */
+.imp3d__mover {
+  position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 2; width: max-content; max-width: min(640px, calc(100% - 24px));
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 12px; border-radius: 12px;
+  background: var(--color-bg-surface, #fff); color: var(--color-text-primary, #101828); border: 1px solid #bbf7d0;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .18); font-size: 13px;
+}
+.imp3d__mover[hidden] { display: none; }
+.imp3d__mover-texto { margin: 0; flex: 1 1 260px; }
+.imp3d__mover-texto::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #22c55e; vertical-align: middle; }
+.imp3d__mover-buscar { width: 190px; min-height: 32px; }
+.imp-ficha__renombrar { margin-top: 2px; padding: 0; font-size: 12px; }
+.imp-ficha__titulo-fila { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.imp-ficha__editar { padding: 0 0 0 6px; font-size: 12px; }
+
+/* ── Lista de servicios del centro de datos 3D ── */
+.imp3d__servicios {
+  position: absolute; top: 56px; left: 12px; z-index: 2; width: min(300px, calc(100% - 24px)); max-height: calc(100% - 140px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px;
+  background: var(--color-bg-surface, #fff); color: var(--color-text-primary, #101828); border: 1px solid var(--color-border, #e2e8f0);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .18); font-size: 13px;
+}
+.imp3d__servicios[hidden] { display: none; }
+.imp3d__servicios-cabecera { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.imp3d__servicios-cabecera .imp-enlace { padding: 0; font-size: 12px; }
+.imp3d__servicios-lista { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.imp3d__servicio-item {
+  width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.imp3d__servicio-item:hover { background: #f1f5f9; }
+.imp3d__servicio-item:focus-visible { outline: 2px solid #84adff; outline-offset: 1px; }
+.imp3d__servicio-item[aria-pressed="true"] { border-color: var(--color-servicio); background: color-mix(in srgb, var(--color-servicio) 12%, #fff); font-weight: 600; }
+.imp3d__servicio-color { width: 12px; height: 12px; border-radius: 4px; background: var(--color-servicio); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-servicio) 25%, transparent); }
+.imp3d__servicio-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp3d__servicio-n { font-size: 11px; color: var(--color-text-muted, #667085); }

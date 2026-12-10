@@ -1,7 +1,7 @@
 import { inicializarGestorDiscos } from '/js/dominios/hosts/gestorDiscos.js';
 import { construirResumenRacksHtml } from '/js/dominios/hosts/resumenRacks.js';
 import { formatearDiscos } from '/js/dominios/hosts/colocacionRack.js';
-import { construirGabineteHtml, construirAvisoSinUbicarHtml, construirSinRackHtml, construirLeyendaHtml, aplicarEstadosMonitoreo, contarMonitoreo, normalizarCriticidad, claveMonitoreo, CRITICIDADES, ESTADOS_MONITOREO } from '/js/dominios/hosts/gabineteRack.js';
+import { construirGabineteHtml, construirAvisoSinUbicarHtml, construirSinRackHtml, construirLeyendaHtml, aplicarEstadosMonitoreo, contarMonitoreo, normalizarCriticidad, claveMonitoreo, rackNumeradoDesdeArriba, CRITICIDADES, ESTADOS_MONITOREO } from '/js/dominios/hosts/gabineteRack.js';
 import { confirmAction } from '/js/dominios/ui-system/modalConfirm.js';
 import { esCancelacionPorSalida } from '/js/dominios/ui-system/salidaPagina.js';
 import { pedirTexto } from '/js/dominios/ui-system/modalTexto.js';
@@ -76,6 +76,8 @@ document.addEventListener('DOMContentLoaded', function () {
       '#btnExportExcel',
       '#btnToggleLabels',
       '#btnCreateView',
+      '#btnCreateVM',
+      '.vm-accion',
       '#btnAddHost',
       '#btnEditCluster',
       '#btnDeleteCluster',
@@ -240,18 +242,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
   let lastUpdatedAt = null; // Para detectar cambios y mostrar toast
 
-  // Estado UI para físicos
-
-  const state = {
-
-    metricsCache: new Map(), // serverId -> {cpu, ram, disk, temp, uptime}
-
-    filter: 'all',
-
-    search: ''
-
-  };
-
   const PHYSICAL_PAGE_SIZES = [4, 5, 6, 8, 10, 12];
   const storedRackPageSize = Number(localStorage.getItem('physicalRackPageSize') || 6);
   const physicalPager = {
@@ -281,18 +271,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
   const VIRTUAL_PREVIEW_LIMIT = 6;
 
-  const VIRTUAL_GROUPS = {
-
-    menu: [
-
-      { key: 'clusters', label: 'Clusters Danec', description: 'Agrupa los hosts por clústeres definidos' },
-
-      { key: 'vsphere', label: 'VMware vSphere', description: 'Hosts dedicados a VMware vSphere' },
-      { key: 'todos', label: 'Todos los hosts', description: 'Todos los hosts del inventario, estén o no en un clúster' }
-
-    ]
-
-  };
 
   // Mostrar/ocultar etiquetas laterales con IP/Hostname en racks físicos (persistido)
 
@@ -394,8 +372,6 @@ document.addEventListener('DOMContentLoaded', function () {
   const serverForm = document.getElementById('serverForm');
 
   const rackForm = document.getElementById('rackForm');
-
-  const btnAddServer = document.getElementById('btnAddServer');
 
   const btnAddRack = document.getElementById('btnAddRack');
 
@@ -942,7 +918,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     const pageSize = physicalPager.size;
-    const totalPages = Math.ceil(racks.length / pageSize);
 
     const renderList = () => {
       const items = racks.map((r, idx) => {
@@ -954,6 +929,7 @@ document.addEventListener('DOMContentLoaded', function () {
           <span class="rack-order-name">${fmt(r.name)}</span>
           <span class="rack-order-page">Pág ${page}</span>
           <span class="rack-order-servers">${r.servers?.length || 0} srv</span>
+          <button type="button" class="btn btn-secondary btn-sm rack-order-open" data-open="${idx}" title="Ver los servidores de este rack y sus espacios">Abrir</button>
           <span class="rack-order-arrows">
             <button type="button" class="rack-order-btn" data-move="up" ${idx === 0 ? 'disabled' : ''} title="Subir">▲</button>
             <button type="button" class="rack-order-btn" data-move="down" ${idx === racks.length - 1 ? 'disabled' : ''} title="Bajar">▼</button>
@@ -991,6 +967,11 @@ document.addEventListener('DOMContentLoaded', function () {
     // Move up/down with arrows
     const list = document.getElementById('rackOrderList');
     list?.addEventListener('click', (e) => {
+      const abrir = e.target.closest('.rack-order-open');
+      if (abrir) {
+        openRackSpacesEditor(racks[Number(abrir.getAttribute('data-open'))], racks);
+        return;
+      }
       const btn = e.target.closest('.rack-order-btn');
       if (!btn) return;
       const item = btn.closest('.rack-order-item');
@@ -1059,6 +1040,144 @@ document.addEventListener('DOMContentLoaded', function () {
       showToast('Orden de racks restablecido');
       renderHome();
     });
+  }
+
+  /**
+   * «Organizar Racks» → «Abrir»: servidores de un rack con el espacio donde empieza cada uno y
+   * cuántos espacios ocupa, con la misma numeración que muestra ese rack en pantalla.
+   * Internamente «espacio» cuenta desde arriba (1 = arriba): espacio = 43 − rack_position
+   * (rack_position es la U superior; el equipo baja desde ahí).
+   */
+  function openRackSpacesEditor(rack, racks) {
+    const modal = document.getElementById('rackOrderModal');
+    if (!modal || !rack) return;
+    const TOTAL = 42;
+    const MAX_ESPACIOS = 12;
+    const ascendente = rackNumeradoDesdeArriba(rack.name);
+    // Número que se ve en pantalla para un espacio contado desde arriba, y al revés
+    const etiqueta = (e) => (ascendente ? e : TOTAL + 1 - e);
+    const desdeEtiqueta = (n) => (ascendente ? n : TOTAL + 1 - n);
+    const usuario = window.currentUser;
+    const puedeEditar = !!(usuario && (usuario.role === 'admin' || usuario.isSuperAdmin));
+    const posDe = (s) => Number(s?.rackPosition ?? s?.rack_position) || 0;
+    const udsDe = (s) => {
+      const n = Math.floor(Number(s?.rackUnits ?? s?.rack_units));
+      return Number.isFinite(n) && n > 0 ? n : 2;
+    };
+
+    const filas = (rack.servers || []).map((s) => {
+      const pos = posDe(s);
+      const espacio = pos >= 1 && pos <= TOTAL ? TOTAL + 1 - pos : null;
+      return {
+        id: s.id,
+        nombre: s.nombre || s.server_label || s.serverLabel || `Servidor ${s.id}`,
+        ip: s.ip || '',
+        espacio, unidades: udsDe(s),
+        espacioOriginal: espacio, unidadesOriginal: udsDe(s),
+      };
+    }).sort((a, b) => (a.espacio ?? 999) - (b.espacio ?? 999) || a.nombre.localeCompare(b.nombre));
+
+    // Marca rangos fuera del rack o que se cruzan con otro servidor
+    const validar = () => {
+      filas.forEach((f) => { f.error = ''; });
+      filas.forEach((f) => {
+        if (f.espacio == null) return;
+        if (f.espacio < 1 || f.espacio > TOTAL) f.error = `El espacio debe ser de 1 a ${TOTAL}`;
+        else if (f.espacio + f.unidades - 1 > TOTAL) f.error = `No cabe: pasaría del ${etiqueta(TOTAL)}`;
+      });
+      for (let i = 0; i < filas.length; i++) {
+        for (let j = i + 1; j < filas.length; j++) {
+          const a = filas[i]; const b = filas[j];
+          if (a.espacio == null || b.espacio == null) continue;
+          const cruza = a.espacio <= b.espacio + b.unidades - 1 && b.espacio <= a.espacio + a.unidades - 1;
+          if (cruza) {
+            a.error = a.error || `Se cruza con ${b.nombre}`;
+            b.error = b.error || `Se cruza con ${a.nombre}`;
+          }
+        }
+      }
+      return filas.every((f) => !f.error);
+    };
+
+    const rango = (f) => (f.espacio == null ? 'Sin ubicar'
+      : f.unidades === 1 ? `Espacio ${etiqueta(f.espacio)}` : `Del ${etiqueta(f.espacio)} al ${etiqueta(f.espacio + f.unidades - 1)}`);
+
+    const opcionesUds = (sel) => Array.from({ length: MAX_ESPACIOS }, (_, i) => i + 1)
+      .map((n) => `<option value="${n}" ${n === sel ? 'selected' : ''}>${n} ${n === 1 ? 'espacio' : 'espacios'}</option>`).join('');
+
+    const filaHtml = (f, i) => `
+      <tr class="rack-esp-fila${f.error ? ' rack-esp-fila--error' : ''}" data-i="${i}">
+        <td><strong>${fmt(f.nombre)}</strong>${f.ip ? `<br><small>${fmt(f.ip)}</small>` : ''}</td>
+        <td><input type="number" class="rack-esp-input" data-campo="espacio" min="1" max="${TOTAL}" value="${f.espacio == null ? '' : etiqueta(f.espacio)}" placeholder="—" aria-label="Espacio donde empieza ${fmt(f.nombre)}" ${puedeEditar ? '' : 'disabled'}></td>
+        <td><select class="rack-esp-select" data-campo="unidades" aria-label="Espacios que ocupa ${fmt(f.nombre)}" ${puedeEditar ? '' : 'disabled'}>${opcionesUds(f.unidades)}</select></td>
+        <td class="rack-esp-rango">${rango(f)}${f.error ? `<br><span class="rack-esp-error">${fmt(f.error)}</span>` : ''}</td>
+      </tr>`;
+
+    const pintar = () => {
+      const valido = validar();
+      const cambios = filas.filter((f) => f.espacio !== f.espacioOriginal || f.unidades !== f.unidadesOriginal).length;
+      modal.innerHTML = `
+        <div class="modal-content rack-order-modal rack-esp-modal" role="dialog" aria-modal="true">
+          <div class="modal-header">
+            <h3><span class="ic ic-cuadricula" aria-hidden="true"></span>${fmt(rack.name)} · espacios</h3>
+            <button class="modal-close" id="rackEspCerrar"><span class="ic ic-cerrar" aria-hidden="true"></span>Cerrar</button>
+          </div>
+          <div class="modal-body">
+            <p class="rack-order-hint">El rack tiene ${TOTAL} espacios: el <strong>${etiqueta(1)}</strong> arriba y el <strong>${etiqueta(TOTAL)}</strong> abajo. Pon en qué espacio <strong>empieza</strong> cada servidor y cuántos espacios <strong>ocupa</strong> (hacia abajo).${puedeEditar ? '' : ' Solo un administrador puede cambiarlos.'}</p>
+            ${filas.length ? `<div class="rack-esp-tabla-caja"><table class="rack-esp-tabla">
+              <thead><tr><th>Servidor</th><th>Empieza en</th><th>Ocupa</th><th>Queda</th></tr></thead>
+              <tbody>${filas.map(filaHtml).join('')}</tbody>
+            </table></div>` : '<p class="rack-order-hint">Este rack no tiene servidores.</p>'}
+            <div class="rack-order-actions">
+              <button type="button" class="btn btn-secondary" id="rackEspVolver">← Volver a la lista de racks</button>
+              ${puedeEditar ? `<button type="button" class="btn btn-primary" id="rackEspGuardar" ${valido && cambios ? '' : 'disabled'}><span class="ic ic-guardar" aria-hidden="true"></span>Guardar cambios${cambios ? ` (${cambios})` : ''}</button>` : ''}
+            </div>
+          </div>
+        </div>`;
+      modal.style.display = 'flex';
+
+      document.getElementById('rackEspCerrar')?.addEventListener('click', () => { modal.style.display = 'none'; });
+      document.getElementById('rackEspVolver')?.addEventListener('click', () => openRackOrderModal(racks));
+      modal.querySelector('.rack-esp-tabla')?.addEventListener('change', (e) => {
+        const campo = e.target.getAttribute('data-campo');
+        const fila = filas[Number(e.target.closest('tr')?.getAttribute('data-i'))];
+        if (!campo || !fila) return;
+        if (campo === 'unidades') fila.unidades = Number(e.target.value) || 1;
+        else {
+          const v = e.target.value.trim();
+          const n = Math.floor(Number(v));
+          fila.espacio = v === '' || !Number.isFinite(n) ? null : desdeEtiqueta(n);
+        }
+        pintar();
+      });
+      document.getElementById('rackEspGuardar')?.addEventListener('click', guardar);
+    };
+
+    async function guardar() {
+      if (!validar()) { pintar(); return; }
+      const cambiados = filas.filter((f) => f.espacio !== f.espacioOriginal || f.unidades !== f.unidadesOriginal);
+      const boton = document.getElementById('rackEspGuardar');
+      if (boton) { boton.disabled = true; boton.textContent = 'Guardando…'; }
+      const fallos = [];
+      for (const f of cambiados) {
+        const cuerpo = { rack_units: f.unidades };
+        if (f.espacio != null) cuerpo.rack_position = TOTAL + 1 - f.espacio;
+        try {
+          const res = await fetch(`/api/servers/${encodeURIComponent(f.id)}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+          });
+          if (!res.ok) fallos.push(f.nombre);
+        } catch (_) {
+          fallos.push(f.nombre);
+        }
+      }
+      modal.style.display = 'none';
+      if (fallos.length) showToast(`No se pudieron guardar: ${fallos.join(', ')}`, 'error');
+      else showToast(`Espacios de ${rack.name} guardados`, 'success');
+      if (window.loadAllData) window.loadAllData();
+    }
+
+    pintar();
   }
 
   function renderPhysicalPaginationControls(pager) {
@@ -1193,7 +1312,7 @@ document.addEventListener('DOMContentLoaded', function () {
             servidores,
             estados: estadosMonitoreo,
             detalle: SHOW_SERVER_LABELS,
-            numeracionAscendente: /^rack\s*1$/i.test((r.name || '').trim()),
+            numeracionAscendente: rackNumeradoDesdeArriba(r.name), // solo el Rack 1: 1 arriba → 42 abajo
           });
           const pct = Math.round((gab.ocupadas / 42) * 100);
           const nombre = encodeURIComponent(r.name);
@@ -1294,6 +1413,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const nextMode = allowed.has(mode) ? mode : 'menu';
 
     virtualState.mode = nextMode;
+    limpiarBusquedaVirtual();
 
     if (nextMode !== 'clusterDetail') virtualState.clusterKey = null;
 
@@ -1318,6 +1438,7 @@ document.addEventListener('DOMContentLoaded', function () {
     virtualState.clusterKey = key;
 
     virtualState.mode = 'clusterDetail';
+    limpiarBusquedaVirtual();
 
     renderVirtualView();
 
@@ -1339,70 +1460,175 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-  // Función para inicializar búsqueda y filtro en servidores virtuales
+  /** Hosts que muestra la vista actual de /virtuales (la búsqueda solo mira estos) */
+  function hostsDeVistaVirtual() {
+    const clusters = virtualState.clusters || [];
+    switch (virtualState.mode) {
+      case 'clusters':
+        return [...new Set(clusters.filter((c) => c.type === 'cluster').flatMap((c) => getHostsForCluster(c.id)))];
+      case 'vsphere': {
+        const v = clusters.find((c) => c.type === 'vsphere');
+        return v ? getHostsForCluster(v.id) : [];
+      }
+      case 'todos':
+        return DATA.racks || [];
+      case 'clusterDetail': {
+        const c = getClusterDefinition(virtualState.clusterKey);
+        return c ? getHostsForCluster(c.id) : [];
+      }
+      default:
+        return [];
+    }
+  }
+
+  /** Texto en el que se busca una VM (solo datos de la VM, nada de racks físicos) */
+  function textoBusquedaVm(vm) {
+    return [vm.nombre, vm.hostname, vm.ip, vm.so, vm.serverLabel || vm.server_label]
+      .map((x) => (x || '').toString().toLowerCase()).join(' ');
+  }
+
+  /** ¿La VM pasa el filtro de criticidad elegido? */
+  function vmPasaFiltroEstado(vm, filtro) {
+    if (!filtro || filtro === 'all') return true;
+    const estado = normalizeEstado(vm.estado || '');
+    if (filtro === 'no_critico') return estado !== 'critico' && estado !== 'mantenimiento';
+    return estado === filtro;
+  }
+
+  /** Buscador y filtro: solo dentro de una vista (en el menú inicial se ocultan) */
+  function actualizarControlesBusquedaVirtual() {
+    const caja = document.querySelector('.virtual-page .header-search');
+    if (!caja) return;
+    const enMenu = !virtualState.mode || virtualState.mode === 'menu';
+    caja.hidden = enMenu;
+    const input = document.getElementById('searchVMs');
+    if (input && !enMenu) {
+      const nombres = { clusters: 'Clusters Danec', vsphere: 'VMware vSphere', todos: 'todos los hosts' };
+      const nombre = nombres[virtualState.mode] || getClusterDefinition(virtualState.clusterKey)?.name || 'esta vista';
+      input.placeholder = `Buscar VM en ${nombre}…`;
+    }
+  }
+
+  function limpiarBusquedaVirtual() {
+    virtualState.vmSearch = '';
+    virtualState.vmFilter = 'all';
+    const input = document.getElementById('searchVMs');
+    const filtro = document.getElementById('filterVMStatus');
+    if (input) input.value = '';
+    if (filtro) filtro.value = 'all';
+    document.getElementById('vmSugerencias')?.setAttribute('hidden', '');
+  }
 
   function initVMSearchAndFilter() {
-
     const searchVMs = document.getElementById('searchVMs');
-
     const filterVMStatus = document.getElementById('filterVMStatus');
+    const lista = document.getElementById('vmSugerencias');
+    if (!isVirtuales || !searchVMs) return;
 
-    if (!isVirtuales) return;
-
-
-
-    // Función para aplicar filtros y re-renderizar
+    let sugerencias = [];
+    let activa = -1;
 
     function applyVMFilters() {
-
-      const q = (searchVMs?.value || '').toLowerCase().trim();
-
-      const f = filterVMStatus?.value || 'all';
-
-
-
-      // Actualizar estado
-
-      virtualState.vmSearch = q;
-
-      virtualState.vmFilter = f;
-
-
-
-      // Re-renderizar la vista actual para que las tarjetas muestren las VMs filtradas
-
+      virtualState.vmSearch = (searchVMs.value || '').toLowerCase().trim();
+      virtualState.vmFilter = filterVMStatus?.value || 'all';
       renderVirtualView();
-
-
-
-      // Scroll al primer resultado si hay búsqueda
-
-      if (q) {
-
+      if (virtualState.vmSearch) {
         setTimeout(() => {
-
-          const firstMatch = document.querySelector('.vm-node.vm-match, .host-card:not(.host-no-matches)');
-
-          if (firstMatch) {
-
-            firstMatch.scrollIntoView({ behavior: 'smooth', block: 'center' });
-
-          }
-
+          document.querySelector('.vm-node.vm-match')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }, 100);
-
       }
-
     }
 
+    const cerrar = () => {
+      lista?.setAttribute('hidden', '');
+      searchVMs.setAttribute('aria-expanded', 'false');
+      searchVMs.removeAttribute('aria-activedescendant');
+      activa = -1;
+    };
 
+    const resaltar = (texto, q) => {
+      const t = String(texto || '');
+      const i = t.toLowerCase().indexOf(q);
+      if (!q || i < 0) return fmt(t);
+      return `${escapeHtml(t.slice(0, i))}<mark>${escapeHtml(t.slice(i, i + q.length))}</mark>${escapeHtml(t.slice(i + q.length))}`;
+    };
 
-    // Event listeners
+    function mostrarSugerencias() {
+      if (!lista) return;
+      const q = (searchVMs.value || '').toLowerCase().trim();
+      if (!q) { cerrar(); return; }
+      const filtro = filterVMStatus?.value || 'all';
+      const candidatas = [];
+      const vistos = new Set();
+      for (const host of hostsDeVistaVirtual()) {
+        for (const vm of host.servers || []) {
+          if (vistos.has(vm.id) || !vmPasaFiltroEstado(vm, filtro)) continue;
+          if (!textoBusquedaVm(vm).includes(q)) continue;
+          vistos.add(vm.id);
+          const nombre = (vm.nombre || vm.hostname || vm.ip || '').toString();
+          const n = nombre.toLowerCase();
+          candidatas.push({ vm, host, nombre, rango: n.startsWith(q) ? 0 : (n.includes(q) ? 1 : 2) });
+        }
+      }
+      candidatas.sort((a, b) => a.rango - b.rango || a.nombre.localeCompare(b.nombre));
+      sugerencias = candidatas.slice(0, 8);
+      activa = -1;
+      const mas = candidatas.length - sugerencias.length;
+      lista.innerHTML = sugerencias.length
+        ? sugerencias.map((c, i) => `<li role="option" id="vmSug-${i}" class="vm-sugerencia" data-i="${i}" aria-selected="false">
+            <span class="vm-sugerencia__nombre">${resaltar(c.nombre, q)}</span>
+            <span class="vm-sugerencia__meta">${resaltar(c.vm.ip || 'Sin IP', q)} · ${fmt(c.host.name)}</span>
+          </li>`).join('') + (mas > 0 ? `<li class="vm-sugerencia vm-sugerencia--info" aria-disabled="true">${mas} coincidencias más: sigue escribiendo</li>` : '')
+        : '<li class="vm-sugerencia vm-sugerencia--info" aria-disabled="true">Sin coincidencias en esta vista</li>';
+      lista.removeAttribute('hidden');
+      searchVMs.setAttribute('aria-expanded', 'true');
+    }
 
-    searchVMs?.addEventListener('input', debounce(applyVMFilters, 300));
+    function elegir(i) {
+      const c = sugerencias[i];
+      if (!c) return;
+      searchVMs.value = c.nombre;
+      cerrar();
+      applyVMFilters();
+      setTimeout(() => {
+        const nodo = document.querySelector(`.vm-node[data-id="${encodeURIComponent(c.vm.id)}"]`);
+        if (!nodo) return;
+        nodo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        nodo.classList.add('vm-elegida');
+        setTimeout(() => nodo.classList.remove('vm-elegida'), 2200);
+      }, 120);
+    }
 
-    filterVMStatus?.addEventListener('change', applyVMFilters);
+    const marcar = (i) => {
+      const items = lista ? [...lista.querySelectorAll('.vm-sugerencia[data-i]')] : [];
+      if (!items.length) return;
+      activa = (i + items.length) % items.length;
+      items.forEach((el, k) => el.setAttribute('aria-selected', String(k === activa)));
+      searchVMs.setAttribute('aria-activedescendant', `vmSug-${activa}`);
+      items[activa].scrollIntoView({ block: 'nearest' });
+    };
 
+    const filtrarConPausa = debounce(applyVMFilters, 300);
+    searchVMs.addEventListener('input', () => { mostrarSugerencias(); filtrarConPausa(); });
+    searchVMs.addEventListener('focus', () => { if (searchVMs.value.trim()) mostrarSugerencias(); });
+    searchVMs.addEventListener('keydown', (e) => {
+      const abierta = lista && !lista.hasAttribute('hidden');
+      if (e.key === 'ArrowDown' && abierta) { e.preventDefault(); marcar(activa + 1); }
+      else if (e.key === 'ArrowUp' && abierta) { e.preventDefault(); marcar(activa - 1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (abierta && activa >= 0) elegir(activa);
+        else { cerrar(); applyVMFilters(); }
+      } else if (e.key === 'Escape') { cerrar(); }
+    });
+    lista?.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('.vm-sugerencia[data-i]');
+      if (!li) return;
+      e.preventDefault(); // el campo no pierde el foco antes de elegir
+      elegir(Number(li.getAttribute('data-i')));
+    });
+    searchVMs.addEventListener('blur', () => setTimeout(cerrar, 150));
+    filterVMStatus?.addEventListener('change', () => { applyVMFilters(); if (searchVMs.value.trim()) mostrarSugerencias(); });
   }
 
 
@@ -1445,21 +1671,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     document.querySelectorAll('.host-card').forEach(card => {
 
-      const hasMatches = card.querySelector('.vm-match') !== null;
 
       const noMatchClass = card.classList.contains('host-no-matches');
 
 
 
-      if (hasFilter && noMatchClass) {
-
-        card.style.opacity = '0.4';
-
-      } else {
-
-        card.style.opacity = '';
-
-      }
+      card.style.display = hasFilter && noMatchClass ? 'none' : '';
 
     });
 
@@ -1603,6 +1820,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Actualizar visibilidad de botones del header
 
     updateHeaderButtons();
+    actualizarControlesBusquedaVirtual();
 
 
 
@@ -1634,6 +1852,12 @@ document.addEventListener('DOMContentLoaded', function () {
     // Wiring para botón de crear cluster en el menú
 
     if (isVirtuales && virtualState.mode === 'menu') {
+
+      // «Crear nuevo servidor virtual»: formulario de alta de una VM (se elige su host)
+      document.getElementById('btnCreateVM')?.addEventListener('click', () => {
+        if (isReadOnlyUser()) { showReadOnlyToast(); return; }
+        window.serverManager?.openServerModal();
+      });
 
       // Botón para crear nueva vista (aparece en el menú principal)
 
@@ -1749,6 +1973,49 @@ document.addEventListener('DOMContentLoaded', function () {
               const editBtn = e.target.closest('.view-edit-btn');
 
               const deleteBtn = e.target.closest('.view-delete-btn');
+              const grupoEdit = e.target.closest('.clusters-grupo-edit-btn');
+              const grupoDelete = e.target.closest('.clusters-grupo-delete-btn');
+              const danec = (virtualState.clusters || []).filter((c) => c.type === 'cluster');
+              if (grupoEdit) {
+                e.stopPropagation();
+                // Uno por uno: se puede dejar igual o cancelar en cualquier momento
+                let cambios = 0;
+                for (let i = 0; i < danec.length; i += 1) {
+                  const c = danec[i];
+                  const nuevo = await pedirTexto({ titulo: `Renombrar clúster (${i + 1} de ${danec.length})`, etiqueta: `Nuevo nombre de «${c.name}»`, valor: c.name, textoAceptar: i + 1 < danec.length ? 'Siguiente' : 'Guardar', maxLength: 80 });
+                  if (nuevo === null || nuevo === undefined) break;
+                  if (!nuevo.trim() || nuevo.trim() === c.name) continue;
+                  try {
+                    const res = await fetch(`/api/clusters/${encodeURIComponent(c.id)}`, {
+                      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nuevo.trim() }),
+                    });
+                    if (!res.ok) { const r = await res.json().catch(() => ({})); showToast(r.error || 'Error actualizando el clúster', 'error'); break; }
+                    cambios += 1;
+                  } catch { showToast('Error de red', 'error'); break; }
+                }
+                if (cambios) { showToast(cambios === 1 ? 'Clúster actualizado' : `${cambios} clústeres actualizados`); await fetchData(); }
+                return;
+              }
+              if (grupoDelete) {
+                e.stopPropagation();
+                const accepted = await confirmAction({
+                  title: 'Eliminar Clusters Danec',
+                  message: `¿Eliminar los ${danec.length} clústeres (${danec.map((c) => c.name).join(', ')})? Los hosts y sus máquinas virtuales no se borran: siguen en «Todos los hosts».`,
+                  confirmText: 'Eliminar clústeres',
+                  tone: 'danger',
+                });
+                if (!accepted) return;
+                let eliminados = 0;
+                for (const c of danec) {
+                  try {
+                    const res = await fetch(`/api/clusters/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                    if (!res.ok) { const r = await res.json().catch(() => ({})); showToast(r.error || `Error eliminando ${c.name}`, 'error'); break; }
+                    eliminados += 1;
+                  } catch { showToast('Error de red', 'error'); break; }
+                }
+                if (eliminados) { showToast(eliminados === 1 ? 'Clúster eliminado' : `${eliminados} clústeres eliminados`); await fetchData(); }
+                return;
+              }
 
 
 
@@ -2113,90 +2380,70 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
+  /** Hosts y VMs de una tarjeta del inicio (datos reales del inventario) */
+  function conteoVista(hosts) {
+    const vms = hosts.reduce((acc, h) => acc + (h?.servers?.length || 0), 0);
+    return `${hosts.length} ${hosts.length === 1 ? 'host' : 'hosts'} · ${vms} VMs`;
+  }
+
   function renderVirtualMenu() {
+    const clusters = virtualState.clusters || [];
+    const vsphere = clusters.find((c) => c.type === 'vsphere');
+    const hostsClusters = [...new Set(clusters.filter((c) => c.type === 'cluster').flatMap((c) => getHostsForCluster(c.id)))];
 
-    // Combinar opciones estáticas con vistas dinámicas de la base de datos
+    // Botones con texto: editar / eliminar el grupo guardado en la base de datos
+    const acciones = (registro, nombre) => registro ? `
+        <div class="virtual-card__acciones">
+          <button type="button" class="view-edit-btn virtual-card__btn" data-view-id="${encodeURIComponent(registro.id)}" data-view-name="${encodeURIComponent(registro.name)}" title="Cambiar el nombre de ${fmt(nombre)}"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
+          <button type="button" class="view-delete-btn virtual-card__btn virtual-card__btn--peligro" data-view-id="${encodeURIComponent(registro.id)}" data-view-name="${encodeURIComponent(registro.name)}" title="Eliminar ${fmt(nombre)}"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
+        </div>` : `
+        <div class="virtual-card__acciones virtual-card__acciones--nota">${fmt(nombre === 'Todos los hosts' ? 'Se arma sola con el inventario' : 'Edita cada clúster al entrar')}</div>`;
 
-    const staticOptions = VIRTUAL_GROUPS.menu.map(opt => `
+    // «Clusters Danec» reúne varios clústeres: Editar los renombra y Eliminar los quita (los hosts no se tocan)
+    const accionesClusters = () => clusters.some((c) => c.type === 'cluster') ? `
+        <div class="virtual-card__acciones">
+          <button type="button" class="clusters-grupo-edit-btn virtual-card__btn" title="Cambiar el nombre de los clústeres"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
+          <button type="button" class="clusters-grupo-delete-btn virtual-card__btn virtual-card__btn--peligro" title="Eliminar los clústeres Danec"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
+        </div>` : '';
 
-    <button class="virtual-option" data-virtual-mode="${encodeURIComponent(opt.key)}">
+    const tarjeta = ({ atributos, nombre, descripcion, hosts, registro, accionesHtml }) => `
+      <div class="virtual-card">
+        <button class="virtual-option" ${atributos}>
+          <span class="virtual-option__label">${fmt(nombre)}</span>
+          <span class="virtual-option__desc">${fmt(descripcion)}</span>
+          <span class="virtual-option__conteo">${conteoVista(hosts)}</span>
+        </button>${accionesHtml ?? acciones(registro, nombre)}
+      </div>`;
 
-      <span class="virtual-option__label">${opt.label}</span>
-
-      <span class="virtual-option__desc">${opt.description}</span>
-
-    </button>
-
-  `);
-
-
-
-    // Vistas dinámicas (clusters con type='view') con botones de editar/eliminar
-
-    const dynamicViews = (virtualState.clusters || []).filter(c => c.type === 'view');
-
-    const dynamicOptions = dynamicViews.map(v => `
-
-    <div class="virtual-option-wrapper u-relativo">
-
-      <button class="virtual-option" data-cluster-key="${encodeURIComponent(v.key || '')}" data-virtual-mode="clusterDetail">
-
-        <span class="virtual-option__label">${fmt(v.name)}</span>
-
-        <span class="virtual-option__desc">${fmt(v.description || 'Vista personalizada de hosts')}</span>
-
-      </button>
-
-      <div class="view-actions vista-acciones-flotantes">
-
-        <button class="view-edit-btn btn-mini btn-mini--azul" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Editar" aria-label="Editar"><span class="ic ic-lapiz ic-solo" aria-hidden="true"></span></button>
-
-        <button class="view-delete-btn btn-mini btn-mini--rojo" data-view-id="${encodeURIComponent(v.id)}" data-view-name="${encodeURIComponent(v.name)}" title="Eliminar" aria-label="Eliminar"><span class="ic ic-basura ic-solo" aria-hidden="true"></span></button>
-
-      </div>
-
-    </div>
-
-  `);
-
-
-
-    const allOptions = [...staticOptions, ...dynamicOptions].join('');
-
-
+    const opciones = [
+      tarjeta({ atributos: 'data-virtual-mode="clusters"', nombre: 'Clusters Danec', descripcion: 'Agrupa los hosts por clústeres definidos', hosts: hostsClusters, registro: null, accionesHtml: accionesClusters() }),
+      tarjeta({ atributos: 'data-virtual-mode="vsphere"', nombre: vsphere?.name || 'VMware vSphere', descripcion: 'Hosts dedicados a VMware vSphere', hosts: vsphere ? getHostsForCluster(vsphere.id) : [], registro: vsphere }),
+      tarjeta({ atributos: 'data-virtual-mode="todos"', nombre: 'Todos los hosts', descripcion: 'Todos los hosts del inventario, estén o no en un clúster', hosts: DATA.racks || [], registro: null }),
+      ...clusters.filter((c) => c.type === 'view').map((v) => tarjeta({
+        atributos: `data-cluster-key="${encodeURIComponent(v.key || '')}" data-virtual-mode="clusterDetail"`,
+        nombre: v.name, descripcion: v.description || 'Vista personalizada de hosts', hosts: getHostsForCluster(v.id), registro: v,
+      })),
+    ].join('');
 
     return `
-
     <section class="virtual-menu">
-
       <div class="virtual-menu__header">
-
         <h2>Selecciona una vista</h2>
-
         <p class="muted">Elige cómo agrupar los hosts virtuales</p>
-
       </div>
-
       <div class="virtual-option-grid">
-
-        ${allOptions}
-
+        ${opciones}
       </div>
-
       <div class="virtual-menu__actions vista-acciones">
-
-        <button id="btnCreateView" class="home-btn btn-color-verde btn-grande">
-
-          <span class="ic ic-destellos" aria-hidden="true"></span>Crear Nueva Vista
-
+        <button id="btnCreateVM" type="button" class="home-btn btn-color-verde btn-grande">
+          <span class="ic ic-plus" aria-hidden="true"></span>Crear nuevo servidor virtual
         </button>
-
+        <button id="btnCreateView" type="button" class="virtual-menu__secundario" title="Agrupa hosts bajo un nombre, como Power IBM">
+          <span class="ic ic-cuadricula" aria-hidden="true"></span>Crear grupo de hosts
+        </button>
       </div>
-
     </section>
-
   `;
-
   }
 
 
@@ -2256,9 +2503,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
           <div class="virtual-option-actions">
 
-             <button class="view-edit-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Editar nombre" aria-label="Editar nombre"><span class="ic ic-lapiz ic-solo" aria-hidden="true"></span></button>
+             <button class="view-edit-btn virtual-card__btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Cambiar el nombre del clúster"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar clúster</button>
 
-             <button class="view-delete-btn" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Eliminar clúster" aria-label="Eliminar clúster"><span class="ic ic-basura ic-solo" aria-hidden="true"></span></button>
+             <button class="view-delete-btn virtual-card__btn virtual-card__btn--peligro" data-view-id="${encodeURIComponent(group.id)}" data-view-name="${encodeURIComponent(group.name)}" title="Eliminar clúster"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar clúster</button>
 
           </div>
 
@@ -2497,16 +2744,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 
-  function getHostsByNames(names = []) {
-
-    const targets = new Set(names.map(n => n.toUpperCase()));
-
-    return (DATA.racks || []).filter(host => targets.has((host?.name || '').toString().trim().toUpperCase()));
-
-  }
-
-
-
   function getHostsForCluster(clusterId) {
 
     const links = virtualState.clusterHostsById?.[clusterId] || [];
@@ -2583,9 +2820,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
       if (vmSearch) {
 
-        const fields = [vm.hostname, vm.nombre, vm.ip, vm.so].map(x => (x || '').toLowerCase()).join(' ');
-
-        if (!fields.includes(vmSearch)) return false;
+        if (!textoBusquedaVm(vm).includes(vmSearch)) return false;
 
       }
 
@@ -2681,6 +2916,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
       vmButtons += `
 
+          <div class="vm-tile ${dimClass ? 'vm-tile--dim' : ''}">
           <button class="vm-node status-${st} ${dimClass} ${matchClass}" data-view="server" data-id="${encodeURIComponent(vm.id)}" data-tooltip="${tooltipAttr}" data-estado="${estado}">
 
             <svg class="pc-svg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -2713,6 +2949,11 @@ document.addEventListener('DOMContentLoaded', function () {
             <span class="vm-label">${label}</span>
 
           </button>
+          <span class="vm-acciones">
+            <button type="button" class="vm-accion vm-editar" data-vm-id="${encodeURIComponent(vm.id)}" title="Editar servidor virtual ${label}">Editar</button>
+            <button type="button" class="vm-accion vm-eliminar" data-vm-id="${encodeURIComponent(vm.id)}" data-vm-name="${encodeURIComponent(vm.nombre || vm.hostname || vm.ip || '')}" title="Eliminar servidor virtual ${label}">Eliminar</button>
+          </span>
+          </div>
 
         `;
 
@@ -2752,8 +2993,8 @@ document.addEventListener('DOMContentLoaded', function () {
             </div>
 
             <div class="host-card__acciones">
-              <button class="btn-edit-host btn-mini btn-mini--azul" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Editar nombre del host"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar</button>
-              <button class="btn-delete-host btn-mini btn-mini--rojo" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Eliminar host"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar</button>
+              <button class="btn-edit-host btn-mini btn-mini--azul" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Cambiar el nombre del host"><span class="ic ic-lapiz" aria-hidden="true"></span>Editar host</button>
+              <button class="btn-delete-host btn-mini btn-mini--rojo" data-host-id="${encodeURIComponent(String(host.id ?? ''))}" data-host-name="${encodeURIComponent(host.name)}" title="Eliminar host"><span class="ic ic-basura" aria-hidden="true"></span>Eliminar host</button>
             </div>
 
             <span class="host-card__count">${vmCount} VMs</span>
@@ -2874,7 +3115,7 @@ document.addEventListener('DOMContentLoaded', function () {
         estados: estadosMonitoreo,
         grande: true,
         detalle: true,
-        numeracionAscendente: /^rack\s*1$/i.test((rack.name || '').trim()),
+        numeracionAscendente: rackNumeradoDesdeArriba(rack.name), // solo el Rack 1: 1 arriba → 42 abajo
       });
       ocupacionHtml = ` · ${gab.ocupadas}/42U ocupadas · ${gab.libres}U libres`;
       cuerpoHtml = `<div class="rack-detail__cuerpo">
@@ -3357,7 +3598,8 @@ document.addEventListener('DOMContentLoaded', function () {
       await gestor.openServerModal(params.get('name'));
       const posicion = Number(params.get('posicion'));
       const campo = document.getElementById('serverPosition');
-      if (campo && Number.isInteger(posicion) && posicion >= 1 && posicion <= 42) campo.value = String(posicion);
+      // El enlace trae la U interna; el formulario muestra el número que se ve en ese rack
+      if (campo && Number.isInteger(posicion) && posicion >= 1 && posicion <= 42) campo.value = String(rackNumeradoDesdeArriba(params.get('name')) ? 43 - posicion : posicion);
     }
   }
 
@@ -3378,6 +3620,17 @@ document.addEventListener('DOMContentLoaded', function () {
     if (isVirtuales) {
 
       if (e.target.closest('.view-edit-btn, .view-delete-btn')) {
+        return;
+      }
+
+      // Editar / eliminar un servidor virtual desde su tarjeta (en cualquier vista)
+      const accionVm = e.target.closest('.vm-accion');
+      if (accionVm) {
+        e.preventDefault();
+        e.stopPropagation();
+        const vmId = decodeURIComponent(accionVm.getAttribute('data-vm-id') || '');
+        if (accionVm.classList.contains('vm-editar')) window.serverManager?.openServerModalForEdit(vmId);
+        else window.serverManager?.deleteServer(vmId, decodeURIComponent(accionVm.getAttribute('data-vm-name') || ''));
         return;
       }
 
@@ -3712,49 +3965,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const modal = document.getElementById('rackModal');
 
-    const modalBody = document.getElementById('rackModalBody');
-
     const modalClose = document.getElementById('rackModalClose');
 
     const search = document.getElementById('searchServers');
 
     const filter = document.getElementById('filterStatus');
-
-
-
-    // Simulación de métricas por servidor (cache por id)
-
-    function getMetricsFor(server) {
-
-      const id = server?.id ?? server;
-
-      if (state.metricsCache.has(id)) return state.metricsCache.get(id);
-
-      // Random pero estable por id
-
-      const seed = Number(String(id).replace(/\D/g, '')) || Math.floor(Math.random() * 10000);
-
-      function rnd(min, max, s) { return Math.floor((Math.sin(s) * 10000 % 1 + 1) / 2 * (max - min + 1)) + min; }
-
-      const cpu = rnd(10, 95, seed + 1);
-
-      const ram = rnd(20, 90, seed + 2);
-
-      const disk = rnd(20, 90, seed + 3);
-
-      const temp = rnd(35, 75, seed + 4);
-
-      const uptimeDays = rnd(1, 60, seed + 5);
-
-      const uptimeHours = rnd(0, 23, seed + 6);
-
-      const m = { cpu, ram, disk, temp, uptime: `${uptimeDays} días ${uptimeHours} horas` };
-
-      state.metricsCache.set(id, m);
-
-      return m;
-
-    }
 
 
 

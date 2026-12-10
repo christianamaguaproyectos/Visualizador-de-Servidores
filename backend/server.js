@@ -55,6 +55,20 @@ class Application {
       maxRequests: 10,
       message: 'Demasiados intentos de autenticacion. Espere 15 minutos e intente nuevamente.'
     });
+    // Inicio de sesión: 10 intentos por usuario y por IP. Si varias personas entran desde la misma IP
+    // (oficina detrás de un NAT o un proxy), cada una tiene su propio cupo y no se bloquean entre sí;
+    // quien prueba contraseñas de una cuenta sigue frenado. Un tope por IP frena a quien prueba muchas cuentas.
+    this.loginPorUsuarioRateLimiter = createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxRequests: 10,
+      keyGenerator: (req) => `${req.ip}|${String(req.body?.username || '').trim().toLowerCase().slice(0, 100)}`,
+      message: 'Demasiados intentos de autenticacion. Espere 15 minutos e intente nuevamente.'
+    });
+    this.loginPorIpRateLimiter = createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxRequests: 100,
+      message: 'Demasiados intentos de autenticacion. Espere 15 minutos e intente nuevamente.'
+    });
   }
 
   /**
@@ -147,7 +161,7 @@ class Application {
     });
 
     // API de autenticación
-    this.app.post('/api/auth/login', this.authRateLimiter, (req, res, next) => authController.login(req, res, next));
+    this.app.post('/api/auth/login', this.loginPorIpRateLimiter, this.loginPorUsuarioRateLimiter, (req, res, next) => authController.login(req, res, next));
     this.app.post('/api/auth/forgot-password', this.authRateLimiter, (req, res, next) => authController.forgotPassword(req, res, next));
     this.app.post('/api/auth/reset-password', this.authRateLimiter, (req, res, next) => authController.resetPassword(req, res, next));
     this.app.post('/api/auth/logout', (req, res, next) => authController.logout(req, res, next));
